@@ -1,4 +1,4 @@
-# Orbit Layout · beta
+﻿# Orbit Layout · beta
 
 [Русский](README.ru.md) · [Română](README.ro.md) · **English**
 
@@ -16,7 +16,7 @@ Type normally. If the layout is wrong, release the keys and tap **Right Shift th
 - English → Russian.
 - Romanian → Russian. Russian always switches back to English, not Romanian.
 
-Windows 10/11 and .NET Framework 4.8 are required. No internet connection is needed by the application. The beta executable is not digitally signed.
+Windows 10/11 and .NET Framework 4.8 are required. Layout correction works offline; optional update checks use GitHub. The beta executable is not digitally signed.
 
 ## Startup and administrator mode
 
@@ -68,3 +68,13 @@ Run `package.ps1` to create the release ZIP and SHA-256 checksum in `dist/`.
 Open an issue with the Windows version, application and version, source/target layouts, elevation mode, and reproduction steps. Use sample text; do not include passwords, private clipboard content or unredacted crash dumps. If the program closes, the Application log in Windows Event Viewer may identify the faulting module.
 
 Developed with AI assistance. Contributions are welcome. Licensed under [MIT](LICENSE).
+
+## Optional GitHub updates (1.5 beta)
+
+In Preferences, enable **Разрешить проверку обновлений на GitHub** and click **Применить**. Checks are off by default. When enabled, the utility checks this repository at startup and daily, including published beta releases. Open **Обновления…** from the tray menu to check manually or install an offered version with **Обновить**. Installation never starts just because a check found an update.
+
+The update replaces only OrbitLayout.exe, retaining the install path and startup preferences. ZIP SHA-256, an API digest when supplied, and executable product/version are checked. The previous executable remains as OrbitLayout.exe.previous.exe; if the new runtime does not acknowledge startup, the helper restores and launches the previous version. Startup confirmation is not a long-term stability test. Close the app before manually restoring that backup over OrbitLayout.exe. Protected install folders may require restarting the app as administrator first.
+
+With permission enabled, the app sends ordinary HTTPS requests to GitHub (including IP address and a User-Agent containing the app version). Typed text and clipboard data are not included. The checksum is an integrity check, not an independent publisher signature: updates trust this GitHub account and its releases. Disabling the checkbox and applying stops background checks. Layout correction itself works offline.
+
+Preferences also includes About: idea and testing by Oleg; programming by Orbit (ChatGPT, OpenAI).

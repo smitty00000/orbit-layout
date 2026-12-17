@@ -1,5 +1,15 @@
 ﻿# Changelog
 
+## 1.5.0-beta.2 — update delivery test
+
+- Small visible change: About now says 'Made together to make typing easier' in Russian.
+- First public release containing the optional GitHub update checker and About from locally tested 1.5.0-beta.1.
+- Checks are disabled by default. When enabled, check at startup and daily; installation requires clicking Update.
+- Verify ZIP checksums and executable version, retain the previous executable, and roll back if the new runtime does not acknowledge launch.
+- Network/checksum validation and isolated install, startup and rollback regression checks passed locally. Delivery through a real published release is being tested with this beta.
+
+
+
 ## 1.4.1-beta.1 — Explorer folder name input
 
 - Determine password state synchronously for standard Win32 Edit controls, including Explorer folder rename fields, so early characters are not dropped while waiting for asynchronous UI Automation.

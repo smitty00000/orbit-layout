@@ -95,7 +95,7 @@ static class StartupConfig
     }
 }
 
-sealed class Orbit : Form
+sealed partial class Orbit : Form
 {
     readonly NotifyIcon tray = new NotifyIcon();
     readonly Segment segment = new Segment();
@@ -120,13 +120,14 @@ sealed class Orbit : Form
         var menu=new ContextMenuStrip();
         var pause=new ToolStripMenuItem("Приостановить"); pause.CheckOnClick=true; pause.CheckedChanged+=(s,e)=>{paused=pause.Checked;Reset(); tray.Text=paused?"Orbit Layout — пауза":"Orbit Layout — правый Shift × 3";}; menu.Items.Add(pause);
         menu.Items.Add("Preferences / Настройки…",null,(s,e)=>Preferences());
+        menu.Items.Add("Обновления…",null,(s,e)=>ShowUpdates());
         if(!Elevated())menu.Items.Add("Перезапустить от администратора…",null,(s,e)=>RestartElevated());
-        menu.Items.Add("Как пользоваться",null,(s,e)=> MessageBox.Show("Три коротких нажатия правого Shift: русский ↔ английский; румынский → русский.\n\nИсправляется непрерывный фрагмент, набранный после последнего перехода в поле. Пробелы и знаки препинания входят в него. После исправления можно продолжать печатать и исправить фрагмент ещё раз.\n\nЩелчок, навигация, Enter, сочетания Ctrl/Alt, вставка и смена поля сбрасывают фрагмент. Обычный Backspace учитывается. Уже существующий текст не захватывается.\n\nБуфер обмена временно используется и восстанавливается. Перед заменой программа проверяет выделенный текст. Защищённые поля пропускаются, если Windows сообщает, что это пароль.\n\nВыход полностью прекращает наблюдение за клавиатурой. Текст не записывается на диск и не передаётся в сеть.","Orbit Layout"));
+        menu.Items.Add("Как пользоваться",null,(s,e)=> MessageBox.Show("Три коротких нажатия правого Shift: русский ↔ английский; румынский → русский.\n\nИсправляется непрерывный фрагмент, набранный после последнего перехода в поле. Пробелы и знаки препинания входят в него. После исправления можно продолжать печатать и исправить фрагмент ещё раз.\n\nЩелчок, навигация, Enter, сочетания Ctrl/Alt, вставка и смена поля сбрасывают фрагмент. Обычный Backspace учитывается. Уже существующий текст не захватывается.\n\nБуфер обмена временно используется и восстанавливается. Перед заменой программа проверяет выделенный текст. Защищённые поля пропускаются, если Windows сообщает, что это пароль.\n\nВыход полностью прекращает наблюдение за клавиатурой. Набранный текст не записывается на диск и не передаётся в сеть. Проверка обновлений обращается к GitHub только с вашего разрешения.","Orbit Layout"));
         menu.Items.Add("Выход",null,(s,e)=>Close());tray.ContextMenuStrip=menu;tray.Icon=MakeIcon();tray.Text="Orbit Layout — правый Shift × 3";tray.Visible=!test;
         keyboard=Keyboard;mouse=Mouse;
         kh=Native.SetWindowsHookEx(13,keyboard,Native.GetModuleHandle(null),0);mh=Native.SetWindowsHookEx(14,mouse,Native.GetModuleHandle(null),0);
         if(kh==IntPtr.Zero || mh==IntPtr.Zero)throw new InvalidOperationException("Не удалось включить обработку клавиатуры и мыши.");
-        poll.Interval=100;poll.Tick+=(s,e)=> {if(!busy){RefreshContext();if(Environment.TickCount-lastPasswordCheck>400)CheckPasswordAsync();}};poll.Start();
+        poll.Interval=100;poll.Tick+=(s,e)=> {if(!busy){RefreshContext();if(Environment.TickCount-lastPasswordCheck>400)CheckPasswordAsync();}};poll.Start();StartUpdates();
         Shown+=(s,e)=>Hide();
         if(!test)tray.ShowBalloonTip(3500,"Orbit Layout работает","Для исправления нажмите правый Shift три раза. Меню — правой кнопкой по значку.",ToolTipIcon.Info);
     }
@@ -138,25 +139,35 @@ sealed class Orbit : Form
     void Preferences()
     {
         Reset();
-        using(var settings=new Form())using(var startup=new CheckBox())using(var admin=new CheckBox())using(var apply=new Button())using(var close=new Button())using(var note=new Label()) {
-            settings.Text="Orbit Layout 1.4.1 beta — Preferences";settings.ClientSize=new Size(570,240);settings.FormBorderStyle=FormBorderStyle.FixedDialog;settings.MaximizeBox=false;settings.MinimizeBox=false;settings.StartPosition=FormStartPosition.CenterScreen;
+        using(var settings=new Form())using(var startup=new CheckBox())using(var admin=new CheckBox())using(var updates=new CheckBox())using(var apply=new Button())using(var close=new Button())using(var note=new Label())using(var updateHint=new Label())using(var about=new GroupBox())using(var credits=new Label())using(var updateButton=new Button())using(var github=new LinkLabel()){
+            settings.Text="Orbit Layout "+UpdateService.CurrentTag+" — Preferences";settings.ClientSize=new Size(610,500);settings.FormBorderStyle=FormBorderStyle.FixedDialog;settings.MaximizeBox=false;settings.MinimizeBox=false;settings.StartPosition=FormStartPosition.CenterScreen;
             startup.Text="Запускать вместе с Windows";startup.AutoSize=true;startup.Location=new Point(20,22);
             string current;try{current=StartupConfig.Mode();}catch(Exception ex){MessageBox.Show(ex.Message,"Проверка автозапуска");return;}startup.Checked=current!="off";
             admin.Text="С правами администратора (для FAR)";admin.AutoSize=true;admin.Location=new Point(40,54);admin.Checked=current!="normal";admin.Enabled=startup.Checked;startup.CheckedChanged+=(s,e)=>admin.Enabled=startup.Checked;
-            note.Text="Нажмите «Применить». Для повышенного запуска Windows может\nпопросить подтверждение один раз. При следующих входах запросов\nи ручного перезапуска не будет. Пароль программа не сохраняет.\n\nСначала поместите программу в постоянную папку.";note.AutoSize=true;note.Location=new Point(20,91);
-            apply.Text="Применить";apply.Location=new Point(345,197);apply.Size=new Size(100,28);
+            note.Text="Для настройки повышенного автозапуска Windows может попросить\nподтверждение. При следующих входах ручной перезапуск не нужен.\nСначала поместите программу в постоянную папку.";note.SetBounds(20,90,570,65);
+            updates.Text="Разрешить проверку обновлений на GitHub";updates.AutoSize=true;updates.Location=new Point(20,170);updates.Checked=UpdateSettings.Enabled;
+            updateHint.Text="При запуске и раз в сутки, включая новые beta-версии.\nЗагрузка и установка — только по кнопке «Обновить».\nНабранный текст и содержимое буфера обмена не отправляются.";updateHint.SetBounds(40,200,550,65);
+            updateButton.Text="Открыть обновления…";updateButton.SetBounds(20,270,200,30);updateButton.Click+=(s,e)=>ShowUpdates();
+            about.Text="About / О программе";about.SetBounds(20,320,570,110);
+            credits.Text="Orbit Layout "+UpdateService.CurrentTag+"\nИдея и тестирование — Олег\nПрограммирование — Орбит (ChatGPT, OpenAI)\nСделано вместе, чтобы печатать было удобнее · MIT";credits.SetBounds(15,20,540,65);about.Controls.Add(credits);
+            github.Text="GitHub: smitty00000/orbit-layout";github.AutoSize=true;github.Location=new Point(15,87);github.LinkClicked+=(s,e)=>Process.Start(new ProcessStartInfo(UpdateService.Repository){UseShellExecute=true});about.Controls.Add(github);
+            apply.Text="Применить";apply.SetBounds(380,450,100,30);close.Text="Закрыть";close.SetBounds(490,450,100,30);close.DialogResult=DialogResult.Cancel;
             apply.Click+=async(s,e)=>{
-                string desired=startup.Checked?(admin.Checked?"elevated":"normal"):"off";apply.Enabled=false;close.Enabled=false;startup.Enabled=false;admin.Enabled=false;
+                string desired=startup.Checked?(admin.Checked?"elevated":"normal"):"off";apply.Enabled=false;close.Enabled=false;startup.Enabled=false;admin.Enabled=false;updates.Enabled=false;
                 try{
-                    if(!Elevated() && (desired=="elevated" || StartupConfig.HasTask())){
-                        var process=Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--configure-startup "+desired+" "+StartupConfig.Sid){UseShellExecute=true,Verb="runas"});await Task.Run(()=>process.WaitForExit());if(process.ExitCode!=0)throw new InvalidOperationException("Windows не применила настройку автозагрузки.");process.Dispose();
-                    }else StartupConfig.Apply(desired,Application.ExecutablePath);
-                    note.Text=desired=="elevated"?"Готово. При входе в Windows программа будет запускаться\nот администратора через планировщик, без ручного перезапуска.":desired=="normal"?"Готово. Включён обычный автозапуск при входе в Windows.":"Автозапуск отключён.";
-                }catch(System.ComponentModel.Win32Exception ex){if(ex.NativeErrorCode==1223)note.Text="Подтверждение отменено. Настройка не изменена.";else MessageBox.Show(settings,ex.Message,"Автозапуск");}catch(Exception ex){MessageBox.Show(settings,ex.Message,"Автозапуск");}
-                finally{apply.Enabled=true;close.Enabled=true;startup.Enabled=true;admin.Enabled=startup.Checked;}
+                    if(desired!=current){
+                        if(!Elevated() && (desired=="elevated" || StartupConfig.HasTask())){
+                            using(var process=Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--configure-startup "+desired+" "+StartupConfig.Sid){UseShellExecute=true,Verb="runas"})){await Task.Run(()=>process.WaitForExit());if(process.ExitCode!=0)throw new InvalidOperationException("Windows не применила настройку автозагрузки.");}
+                        }else StartupConfig.Apply(desired,Application.ExecutablePath);current=desired;
+                    }
+                    bool changed=UpdateSettings.Enabled!=updates.Checked;UpdateSettings.Enabled=updates.Checked;
+                    if(!updates.Checked){if(updateCancel!=null)updateCancel.Cancel();availableUpdate=null;updateStatus="Автоматическая проверка выключена.";}
+                    note.Text="Настройки сохранены.";
+                    if(changed && updates.Checked){nextUpdate=DateTime.UtcNow;await CheckUpdates(false);}
+                }catch(System.ComponentModel.Win32Exception ex){note.Text=ex.NativeErrorCode==1223?"Подтверждение отменено. Настройка не изменена.":ex.Message;}catch(Exception ex){MessageBox.Show(settings,ex.Message,"Настройки");}
+                finally{if(!settings.IsDisposed){apply.Enabled=true;close.Enabled=true;startup.Enabled=true;admin.Enabled=startup.Checked;updates.Enabled=true;}}
             };
-            close.Text="Закрыть";close.Location=new Point(455,197);close.Size=new Size(95,28);close.DialogResult=DialogResult.OK;settings.AcceptButton=apply;settings.CancelButton=close;
-            settings.Controls.Add(startup);settings.Controls.Add(admin);settings.Controls.Add(note);settings.Controls.Add(apply);settings.Controls.Add(close);settings.ShowDialog();
+            settings.AcceptButton=apply;settings.CancelButton=close;settings.Controls.AddRange(new Control[]{startup,admin,note,updates,updateHint,updateButton,about,apply,close});settings.ShowDialog();
         }
     }
     void Reset([System.Runtime.CompilerServices.CallerMemberName]string reason=""){LastReset=reason;segment.Clear();taps=0;farFastFind=false;}
@@ -317,16 +328,17 @@ sealed class Orbit : Form
     }
     void SetClipboardText(string text){RawClipboard.SetText(text,Handle);}
     void Notice(string s){LastNotice=s;if(!integration)tray.ShowBalloonTip(3500,"Orbit Layout",s,ToolTipIcon.Info);}
-    protected override void Dispose(bool disposing){if(kh!=IntPtr.Zero){Native.UnhookWindowsHookEx(kh);kh=IntPtr.Zero;}if(mh!=IntPtr.Zero){Native.UnhookWindowsHookEx(mh);mh=IntPtr.Zero;}if(disposing){poll.Dispose();tray.Visible=false;tray.Dispose();}base.Dispose(disposing);}
+    protected override void Dispose(bool disposing){if(kh!=IntPtr.Zero){Native.UnhookWindowsHookEx(kh);kh=IntPtr.Zero;}if(mh!=IntPtr.Zero){Native.UnhookWindowsHookEx(mh);mh=IntPtr.Zero;}if(disposing){StopUpdates();poll.Dispose();tray.Visible=false;tray.Dispose();}base.Dispose(disposing);}
     [STAThread] static void Main(string[] args)
     {
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+        if(args.Length>0 && args[0]=="--apply-update"){UpdateService.Apply(args);return;}
         if((args.Length==2 || args.Length==3) && args[0]=="--configure-startup") {try{if(args.Length==3 && args[2]!=StartupConfig.Sid)throw new InvalidOperationException("Подтвердите повышение прав для той же учётной записи Windows.");StartupConfig.Apply(args[1],Application.ExecutablePath);Environment.ExitCode=0;}catch(Exception ex){MessageBox.Show(ex.Message,"Orbit Layout — автозагрузка");Environment.ExitCode=1;}return;}
         if(args.Length==2 && args[0]=="--wait-for-exit"){int pid;if(int.TryParse(args[1],out pid)){try{Process.GetProcessById(pid).WaitForExit(7000);}catch(ArgumentException){}}}
         bool test=args.Length==1 && args[0]=="--self-test";
         using(var singleton=new Mutex(false,test?"Local\\OrbitLayout-PublicSelfTest":"Local\\OrbitLayout-1")) {
             if(!singleton.WaitOne(0,false)){if(!test)MessageBox.Show("Orbit Layout уже работает. Значок находится в трее.");Environment.ExitCode=1;return;}
-            try {using(var app=new Orbit(test)){if(test)SelfTest(app);else Application.Run(app);}}
+            try {using(var app=new Orbit(test)){if(test)SelfTest(app);else {if(args.Length==2 && args[0]=="--updated")app.Shown+=(s,e)=>UpdateService.Acknowledge(args[1]);Application.Run(app);}}}
             catch(Exception ex){if(test){Console.Error.WriteLine(ex);Environment.ExitCode=1;}else MessageBox.Show(ex.Message,"Orbit Layout");}
             finally{singleton.ReleaseMutex();}
         }

@@ -1,4 +1,4 @@
-# Orbit Layout · beta
+﻿# Orbit Layout · beta
 
 [Русский](README.ru.md) · **Română** · [English](README.md)
 
@@ -16,7 +16,7 @@ Eliberați tastele și apăsați scurt **Shift din dreapta de trei ori**, la int
 - Engleză → rusă.
 - Română → rusă. Din rusă se trece întotdeauna în engleză, nu în română.
 
-Sunt necesare Windows 10/11 și .NET Framework 4.8. Aplicația nu necesită conexiune la internet. Executabilul beta nu are semnătură digitală.
+Sunt necesare Windows 10/11 și .NET Framework 4.8. Corectarea textului funcționează offline; verificarea opțională a actualizărilor folosește GitHub. Executabilul beta nu are semnătură digitală.
 
 ## Pornire automată și drepturi de administrator
 
@@ -53,3 +53,13 @@ Versiunea de bază a fost verificată în câmpuri Windows TextBox și FAR Manag
 În Issues, indicați versiunea Windows și a aplicației, aranjamentele, modul de privilegii și pașii de reproducere cu text fictiv. Nu publicați parole, conținut privat din clipboard sau dumpuri neanonimizate. Dacă programul se închide, jurnalul Application din Event Viewer poate indica modulul defect.
 
 Dezvoltat cu asistență AI. Licență [MIT](LICENSE).
+
+## Actualizări opționale de pe GitHub (1.5 beta)
+
+În Preferences, activați **Разрешить проверку обновлений на GitHub** și apăsați **Применить**. Verificarea este dezactivată implicit. După activare, utilitarul verifică acest depozit la pornire și zilnic, inclusiv versiunile beta publicate. Deschideți **Обновления…** din meniul pictogramei pentru a verifica manual sau a instala versiunea găsită prin **Обновить**. Detectarea unei versiuni noi nu pornește instalarea.
+
+Este înlocuit doar OrbitLayout.exe; dosarul și setările de pornire automată sunt păstrate. Sunt verificate SHA-256 al ZIP-ului, suma API dacă există și produsul/versiunea executabilului. Versiunea anterioară rămâne în OrbitLayout.exe.previous.exe. Dacă noul proces nu confirmă pornirea, utilitarul restabilește și pornește versiunea veche. Aceasta nu este o verificare a stabilității pe termen lung. Pentru revenire manuală, închideți aplicația și copiați fișierul de rezervă peste OrbitLayout.exe. Dosarele protejate pot necesita repornirea aplicației ca administrator.
+
+Cu permisiunea activată, sunt trimise cereri HTTPS obișnuite către GitHub, care primește IP-ul și un User-Agent cu versiunea aplicației. Textul tastat și clipboardul nu sunt incluse. Suma de control verifică integritatea, nu o semnătură independentă a autorului: actualizările se bazează pe acest cont GitHub și pe versiunile publicate. Debifarea opțiunii și aplicarea opresc verificările în fundal. Corectarea textului funcționează offline.
+
+Preferences include și About: idee și testare — Oleg; programare — Orbit (ChatGPT, OpenAI).
