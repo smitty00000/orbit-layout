@@ -1,4 +1,4 @@
-﻿# Orbit Layout · beta
+# Orbit Layout · beta
 
 [Русский](README.ru.md) · [Română](README.ro.md) · **English**
 
@@ -17,6 +17,12 @@ Type normally. If the layout is wrong, release the keys and tap **Right Shift th
 - Romanian → Russian. Russian always switches back to English, not Romanian.
 
 Windows 10/11 and .NET Framework 4.8 are required. Layout correction works offline; optional update checks use GitHub. The beta executable is not digitally signed.
+
+## Radmin
+
+Tested with Radmin. You can now correct text in a remote session by pressing Right Shift three times.
+
+In **Preferences / Настройки**, select **Разрешить программный ввод (Radmin и другие программы)** and click **Применить** (Apply). This option is off by default. Windows also marks keystrokes simulated by other programs this way, so enable it only when needed.
 
 ## Startup and administrator mode
 

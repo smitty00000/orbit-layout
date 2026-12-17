@@ -1,4 +1,10 @@
-﻿# Changelog
+# Changelog
+
+## 1.5.1-beta.3 — Radmin
+
+- Add an opt-in Preferences setting for simulated keystrokes, including Radmin. It is off by default.
+- Continue to ignore Orbit Layout’s own input and events marked as injected from a lower integrity process.
+- Verified triple Right Shift in a live Radmin session.
 
 ## 1.5.1-beta.2 — wait for firewall approval
 

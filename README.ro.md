@@ -1,4 +1,4 @@
-﻿# Orbit Layout · beta
+# Orbit Layout · beta
 
 [Русский](README.ru.md) · **Română** · [English](README.md)
 
@@ -17,6 +17,12 @@ Eliberați tastele și apăsați scurt **Shift din dreapta de trei ori**, la int
 - Română → rusă. Din rusă se trece întotdeauna în engleză, nu în română.
 
 Sunt necesare Windows 10/11 și .NET Framework 4.8. Corectarea textului funcționează offline; verificarea opțională a actualizărilor folosește GitHub. Executabilul beta nu are semnătură digitală.
+
+## Radmin
+
+Am verificat funcția prin Radmin. Acum puteți corecta textul și la distanță apăsând de trei ori tasta Shift din dreapta.
+
+În **Preferences / Настройки**, bifați **„Разрешить программный ввод (Radmin и другие программы)”** și apăsați **„Применить”**. Opțiunea este dezactivată implicit. Windows marchează la fel și apăsările de taste simulate de alte programe, așa că activați opțiunea doar când aveți nevoie de ea.
 
 ## Pornire automată și drepturi de administrator
 

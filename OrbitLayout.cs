@@ -104,7 +104,17 @@ sealed partial class Orbit : Form
     Native.Hook keyboard,mouse;
     IntPtr kh,mh,window,focus,layout,preferredFarLayout;
     readonly IntPtr russian=Native.LoadKeyboardLayout("00000419",0), english=Native.LoadKeyboardLayout("00000409",0);
-    bool paused,busy,interrupted,password,passwordChecking;
+    bool paused,busy,interrupted,password,passwordChecking,remoteInput;
+    internal static bool RemoteEnabled {
+        get { try {return Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Orbit Layout","RemoteInput",0),1);} catch {return false;} }
+        set { Registry.SetValue(@"HKEY_CURRENT_USER\Software\Orbit Layout","RemoteInput",value?1:0,RegistryValueKind.DWord); }
+    }
+    internal static bool IgnoreInput(Native.Key key,bool allowRemote,bool converting)
+    {
+        const uint Injected=0x10, LowerIntegrity=0x02;
+        if(key.extra==Native.Marker || (key.flags&LowerIntegrity)!=0)return true;
+        return (key.flags&Injected)!=0 && (!allowRemote || converting);
+    }
     int contextVersion;
     long lastPasswordCheck;
     int taps; long lastTap,shiftDown;
@@ -117,6 +127,7 @@ sealed partial class Orbit : Form
     public Orbit(bool test)
     {
         integration=test; ShowInTaskbar=false; FormBorderStyle=FormBorderStyle.FixedToolWindow; Opacity=0; Width=0;Height=0;if(test)return;
+        remoteInput=RemoteEnabled;
         var menu=new ContextMenuStrip();
         var pause=new ToolStripMenuItem("Приостановить"); pause.CheckOnClick=true; pause.CheckedChanged+=(s,e)=>{paused=pause.Checked;Reset(); tray.Text=paused?"Orbit Layout — пауза":"Orbit Layout — правый Shift × 3";}; menu.Items.Add(pause);
         menu.Items.Add("Preferences / Настройки…",null,(s,e)=>Preferences());
@@ -140,7 +151,10 @@ sealed partial class Orbit : Form
     {
         Reset();
         using(var settings=new Form())using(var startup=new CheckBox())using(var admin=new CheckBox())using(var updates=new CheckBox())using(var apply=new Button())using(var close=new Button())using(var note=new Label())using(var updateHint=new Label())using(var about=new GroupBox())using(var credits=new Label())using(var updateButton=new Button())using(var github=new LinkLabel()){
-            settings.Text="Orbit Layout "+UpdateService.CurrentTag+" — Preferences";settings.ClientSize=new Size(610,500);settings.FormBorderStyle=FormBorderStyle.FixedDialog;settings.MaximizeBox=false;settings.MinimizeBox=false;settings.StartPosition=FormStartPosition.CenterScreen;
+            settings.Text="Orbit Layout "+UpdateService.CurrentTag+" — Preferences";settings.ClientSize=new Size(610,570);settings.FormBorderStyle=FormBorderStyle.FixedDialog;settings.MaximizeBox=false;settings.MinimizeBox=false;settings.StartPosition=FormStartPosition.CenterScreen;
+            var remote=new CheckBox{Text="Разрешить программный ввод (Radmin и другие программы)",Checked=remoteInput,AutoSize=true,Location=new Point(20,310)};
+            var hint=new Label{Text="Включайте при удалённой работе. Windows так же помечает нажатия,\nкоторые имитируют другие программы."};
+            hint.SetBounds(40,336,550,44);settings.Controls.AddRange(new Control[]{remote,hint});
             startup.Text="Запускать вместе с Windows";startup.AutoSize=true;startup.Location=new Point(20,22);
             string current;try{current=StartupConfig.Mode();}catch(Exception ex){MessageBox.Show(ex.Message,"Проверка автозапуска");return;}startup.Checked=current!="off";
             admin.Text="С правами администратора (для FAR)";admin.AutoSize=true;admin.Location=new Point(40,54);admin.Checked=current!="normal";admin.Enabled=startup.Checked;startup.CheckedChanged+=(s,e)=>admin.Enabled=startup.Checked;
@@ -148,24 +162,26 @@ sealed partial class Orbit : Form
             updates.Text="Разрешить проверку обновлений на GitHub";updates.AutoSize=true;updates.Location=new Point(20,170);updates.Checked=UpdateSettings.Enabled;
             updateHint.Text="При запуске и раз в сутки, включая новые beta-версии.\nЗагрузка и установка — только по кнопке «Обновить».\nНабранный текст и содержимое буфера обмена не отправляются.";updateHint.SetBounds(40,200,550,65);
             updateButton.Text="Открыть обновления…";updateButton.SetBounds(20,270,200,30);updateButton.Click+=(s,e)=>ShowUpdates();
-            about.Text="About / О программе";about.SetBounds(20,320,570,110);
+            about.Text="About / О программе";about.SetBounds(20,390,570,110);
             credits.Text="Orbit Layout "+UpdateService.CurrentTag+"\nИдея и тестирование — Олег\nПрограммирование — Орбит (ChatGPT, OpenAI)\nСделано вместе, чтобы печатать было удобнее · MIT";credits.SetBounds(15,20,540,65);about.Controls.Add(credits);
             github.Text="GitHub: smitty00000/orbit-layout";github.AutoSize=true;github.Location=new Point(15,87);github.LinkClicked+=(s,e)=>Process.Start(new ProcessStartInfo(UpdateService.Repository){UseShellExecute=true});about.Controls.Add(github);
-            apply.Text="Применить";apply.SetBounds(380,450,100,30);close.Text="Закрыть";close.SetBounds(490,450,100,30);close.DialogResult=DialogResult.Cancel;
+            apply.Text="Применить";apply.SetBounds(380,520,100,30);close.Text="Закрыть";close.SetBounds(490,520,100,30);close.DialogResult=DialogResult.Cancel;
             apply.Click+=async(s,e)=>{
                 string desired=startup.Checked?(admin.Checked?"elevated":"normal"):"off";apply.Enabled=false;close.Enabled=false;startup.Enabled=false;admin.Enabled=false;updates.Enabled=false;
+                remote.Enabled=false;
                 try{
                     if(desired!=current){
                         if(!Elevated() && (desired=="elevated" || StartupConfig.HasTask())){
                             using(var process=Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--configure-startup "+desired+" "+StartupConfig.Sid){UseShellExecute=true,Verb="runas"})){await Task.Run(()=>process.WaitForExit());if(process.ExitCode!=0)throw new InvalidOperationException("Windows не применила настройку автозагрузки.");}
                         }else StartupConfig.Apply(desired,Application.ExecutablePath);current=desired;
                     }
+                    if(remoteInput!=remote.Checked){RemoteEnabled=remote.Checked;remoteInput=remote.Checked;rightShiftHeld=false;Reset();}
                     bool changed=UpdateSettings.Enabled!=updates.Checked;UpdateSettings.Enabled=updates.Checked;
                     if(!updates.Checked){if(updateCancel!=null)updateCancel.Cancel();availableUpdate=null;updateStatus="Автоматическая проверка выключена.";}
                     note.Text="Настройки сохранены.";
                     if(changed && updates.Checked){nextUpdate=DateTime.UtcNow;await CheckUpdates(false);}
                 }catch(System.ComponentModel.Win32Exception ex){note.Text=ex.NativeErrorCode==1223?"Подтверждение отменено. Настройка не изменена.":ex.Message;}catch(Exception ex){MessageBox.Show(settings,ex.Message,"Настройки");}
-                finally{if(!settings.IsDisposed){apply.Enabled=true;close.Enabled=true;startup.Enabled=true;admin.Enabled=startup.Checked;updates.Enabled=true;}}
+                finally{if(!settings.IsDisposed){remote.Enabled=true;apply.Enabled=true;close.Enabled=true;startup.Enabled=true;admin.Enabled=startup.Checked;updates.Enabled=true;}}
             };
             settings.AcceptButton=apply;settings.CancelButton=close;settings.Controls.AddRange(new Control[]{startup,admin,note,updates,updateHint,updateButton,about,apply,close});settings.ShowDialog();
         }
@@ -208,7 +224,7 @@ sealed partial class Orbit : Form
     {
         if(code<0)return Native.CallNextHookEx(kh,code,w,l);
         var k=(Native.Key)Marshal.PtrToStructure(l,typeof(Native.Key));
-        if(k.extra==Native.Marker || ((!integration || busy) && (k.flags&16)!=0))return Native.CallNextHookEx(kh,code,w,l);
+        if(IgnoreInput(k,integration || remoteInput,busy))return Native.CallNextHookEx(kh,code,w,l);
         bool down=w.ToInt32()==0x100 || w.ToInt32()==0x104;int vk=(int)k.vk;
         if(busy){if(down && vk!=0x10 && vk!=0x11 && vk!=0x12 && vk!=0xA0 && vk!=0xA1 && vk!=0xA2 && vk!=0xA3 && vk!=0xA4 && vk!=0xA5 && vk!=0x5B && vk!=0x5C)interrupted=true;return Native.CallNextHookEx(kh,code,w,l);}
         if(paused)return Native.CallNextHookEx(kh,code,w,l);
@@ -359,4 +375,6 @@ sealed partial class Orbit : Form
     }
 
 }
+
+
 
