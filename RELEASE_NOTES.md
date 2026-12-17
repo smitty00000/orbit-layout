@@ -1,19 +1,25 @@
-# Orbit Layout v1.3.1-beta.1
+﻿# Orbit Layout v1.4.0-beta.1
 
 ## Русский
 
-Первая публичная beta небольшого приложения для трея Windows. Три нажатия правого Shift исправляют текст, набранный в неверной раскладке, и переключают язык ввода. Поддерживаются русская ↔ английская и румынская → русская, отдельная обработка FAR Manager 3 и необязательный повышенный автозапуск.
+Исправлено переключение раскладки после замены текста: запрос направляется активному полю ввода, а программа проверяет фактический результат. Если окно не приняло запрос, появится уведомление. Служебные события Shift/Ctrl/Alt больше не сбрасывают набранный фрагмент во время исправления.
 
-Скачайте ZIP, распакуйте в постоянную папку и запустите OrbitLayout.exe. Нужны Windows 10/11 и .NET Framework 4.8. Интерфейс на русском. Это beta: читайте ограничения и особенности буфера обмена в README.ru.md. Не полагайтесь на универсальное распознавание полей паролей.
+Проверены оба направления и дальнейший ввод в обычном поле Windows. Проверка Chrome не завершена; FAR повторно не проверялся, его отдельный механизм сохранён. Это beta.
+
+Для обновления завершите Orbit Layout через трей, замените файлы из ZIP и запустите OrbitLayout.exe. Сохраните прежнюю папку для автозапуска.
 
 ## Română
 
-Prima versiune beta publică a unui utilitar mic pentru zona de notificare Windows. Trei apăsări ale tastei Shift din dreapta corectează textul tastat cu aranjamentul greșit și schimbă limba de introducere. Suportă rusă ↔ engleză și română → rusă, tratament separat pentru FAR Manager 3 și pornire automată opțională cu drepturi de administrator.
+A fost corectată schimbarea aranjamentului după conversia textului: cererea este trimisă câmpului activ, iar utilitarul verifică rezultatul real. Dacă fereastra nu acceptă schimbarea, apare o notificare. Evenimentele auxiliare Shift/Ctrl/Alt nu mai șterg fragmentul urmărit în timpul conversiei.
 
-Descărcați ZIP-ul, dezarhivați într-un dosar permanent și porniți OrbitLayout.exe. Sunt necesare Windows 10/11 și .NET Framework 4.8. Interfața este în rusă. Consultați limitările și utilizarea clipboardului în README.ro.md. Detectarea câmpurilor de parole nu este universală.
+Ambele direcții și continuarea tastării au fost verificate într-un câmp Windows obișnuit. Verificarea Chrome nu a fost finalizată; FAR nu a fost retestat, iar mecanismul său separat a fost păstrat. Versiune beta.
+
+Pentru actualizare, închideți Orbit Layout din zona de notificare, înlocuiți fișierele din ZIP și porniți OrbitLayout.exe. Păstrați același dosar pentru pornirea automată.
 
 ## English
 
-First public beta of a small Windows tray utility. Tap Right Shift three times to correct text typed with the wrong keyboard layout and switch the input language. Supports Russian ↔ English and Romanian → Russian, separate FAR Manager 3 handling, and optional elevated startup.
+Fixed layout switching after text conversion: requests now target the focused field and the utility verifies the actual result. A notice appears if the window does not accept the change. Auxiliary Shift/Ctrl/Alt events no longer discard the tracked fragment during conversion.
 
-Download the ZIP, extract to a permanent folder and run OrbitLayout.exe. Requires Windows 10/11 and .NET Framework 4.8. The UI is Russian. Read README.md for beta limitations and clipboard behavior. Password-field detection is not universal.
+Both directions and continued typing were verified in a standard Windows text field. Chrome validation was not completed; FAR was not retested and its separate handling is preserved. This is a beta.
+
+To update, exit Orbit Layout from the tray, replace the files from the ZIP and run OrbitLayout.exe. Keep the same folder to preserve the startup path.

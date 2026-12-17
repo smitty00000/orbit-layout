@@ -1,4 +1,13 @@
-# Changelog
+﻿# Changelog
+
+## 1.4.0-beta.1 — focused input layout fix
+
+- Request input-language changes through the focused field, with a top-level fallback and verification of the actual input-thread layout.
+- Keep the tracked fragment across modifier release events during conversion, so continued typing and repeated correction work.
+- Show a notice if an application does not accept the layout change.
+- Preserve the separate FAR conversion and layout-switch path.
+- Verified both directions and continued physical-key typing in a Windows TextBox. Chrome interactive validation was not completed; FAR was not retested for this update.
+
 
 ## 1.3.1-beta.1 — first public beta
 

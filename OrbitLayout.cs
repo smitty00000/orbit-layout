@@ -139,7 +139,7 @@ sealed class Orbit : Form
     {
         Reset();
         using(var settings=new Form())using(var startup=new CheckBox())using(var admin=new CheckBox())using(var apply=new Button())using(var close=new Button())using(var note=new Label()) {
-            settings.Text="Orbit Layout 1.3.1 beta — Preferences";settings.ClientSize=new Size(570,240);settings.FormBorderStyle=FormBorderStyle.FixedDialog;settings.MaximizeBox=false;settings.MinimizeBox=false;settings.StartPosition=FormStartPosition.CenterScreen;
+            settings.Text="Orbit Layout 1.4 beta — Preferences";settings.ClientSize=new Size(570,240);settings.FormBorderStyle=FormBorderStyle.FixedDialog;settings.MaximizeBox=false;settings.MinimizeBox=false;settings.StartPosition=FormStartPosition.CenterScreen;
             startup.Text="Запускать вместе с Windows";startup.AutoSize=true;startup.Location=new Point(20,22);
             string current;try{current=StartupConfig.Mode();}catch(Exception ex){MessageBox.Show(ex.Message,"Проверка автозапуска");return;}startup.Checked=current!="off";
             admin.Text="С правами администратора (для FAR)";admin.AutoSize=true;admin.Location=new Point(40,54);admin.Checked=current!="normal";admin.Enabled=startup.Checked;startup.CheckedChanged+=(s,e)=>admin.Enabled=startup.Checked;
@@ -163,7 +163,7 @@ sealed class Orbit : Form
     void RefreshContext()
     {
         IntPtr w=Native.GetForegroundWindow();uint p;uint thread=Native.GetWindowThreadProcessId(w,out p);var g=new Native.Gui();g.size=Marshal.SizeOf(g);Native.GetGUIThreadInfo(thread,ref g);
-        var next=Native.GetKeyboardLayout(thread);
+        var next=IsFar(w)?Native.GetKeyboardLayout(thread):ReadInputLayout(w,g.focus);
         if(w!=window || g.focus!=focus) {Reset("Context: "+window+"/"+focus+" -> "+w+"/"+g.focus);preferredFarLayout=IntPtr.Zero;window=w;focus=g.focus;contextVersion++;password=true;lastPasswordCheck=0;}
         if(next!=layout) {if(preferredFarLayout==next && IsFar(w))segment.Text=Transform(segment.Text,layout,next);else {Reset("Layout: "+layout+" -> "+next);preferredFarLayout=IntPtr.Zero;}layout=next;}
     }
@@ -187,7 +187,7 @@ sealed class Orbit : Form
         var k=(Native.Key)Marshal.PtrToStructure(l,typeof(Native.Key));
         if(k.extra==Native.Marker || ((!integration || busy) && (k.flags&16)!=0))return Native.CallNextHookEx(kh,code,w,l);
         bool down=w.ToInt32()==0x100 || w.ToInt32()==0x104;int vk=(int)k.vk;
-        if(busy){interrupted=true;return Native.CallNextHookEx(kh,code,w,l);}
+        if(busy){if(down && vk!=0x10 && vk!=0x11 && vk!=0x12 && vk!=0xA0 && vk!=0xA1 && vk!=0xA2 && vk!=0xA3 && vk!=0xA4 && vk!=0xA5 && vk!=0x5B && vk!=0x5C)interrupted=true;return Native.CallNextHookEx(kh,code,w,l);}
         if(paused)return Native.CallNextHookEx(kh,code,w,l);
         try {
             RefreshContext();
@@ -232,6 +232,29 @@ sealed class Orbit : Form
     }
     ClipboardSnapshot SaveClipboard(){return RawClipboard.Capture(Handle);}
     bool SameContext(){uint p;uint t=Native.GetWindowThreadProcessId(Native.GetForegroundWindow(),out p);var g=new Native.Gui();g.size=Marshal.SizeOf(g);Native.GetGUIThreadInfo(t,ref g);return Native.GetForegroundWindow()==window && g.focus==focus;}
+    static IntPtr ReadInputLayout(IntPtr root,IntPtr field)
+    {
+        uint process;uint thread=Native.GetWindowThreadProcessId(field!=IntPtr.Zero?field:root,out process);
+        return thread!=0?Native.GetKeyboardLayout(thread):IntPtr.Zero;
+    }
+    async Task<bool> SwitchInputLayout(IntPtr target)
+    {
+        // Console input has its own layout reporting behavior; retain the tested FAR path.
+        if(IsFar(window)){Native.PostMessage(window,0x50,IntPtr.Zero,target);return true;}
+        IntPtr originalWindow=window,originalFocus=focus;
+        for(int attempt=0;attempt<2;attempt++){
+            if(interrupted || !SameContext())return false;
+            IntPtr destination=attempt==0 && originalFocus!=IntPtr.Zero?originalFocus:originalWindow;
+            if(!Native.PostMessage(destination,0x50,new IntPtr(1),target))continue;
+            for(int wait=0;wait<10;wait++){
+                await Task.Delay(35);
+                if(!SameContext())return false;
+                if(ReadInputLayout(originalWindow,originalFocus)==target)return true;
+                if(interrupted)return false;
+            }
+        }
+        return false;
+    }
     async Task ConvertSegment()
     {
         await Task.Delay(60);
@@ -239,7 +262,7 @@ sealed class Orbit : Form
         if(password){Notice("В поле пароля исправление отключено.");return;}
         int lang=(int)(layout.ToInt64()&0xffff);IntPtr target=lang==0x419?english:russian;
         if(lang!=0x419 && (lang&0x3ff)!=9 && (lang&0x3ff)!=0x18){Notice("Поддерживаются русская, английская и румынская раскладки.");return;}
-        if(segment.Text.Length==0){Native.PostMessage(window,0x50,IntPtr.Zero,target);Notice("Раскладка переключена. Нет непрерывного набранного фрагмента для замены.");return;}
+        if(segment.Text.Length==0){busy=true;interrupted=false;try{bool switched=await SwitchInputLayout(target);if(switched)Notice("Раскладка переключена. Нет непрерывного набранного фрагмента для замены.");else Notice("Окно не подтвердило смену раскладки. Переключите её вручную.");}finally{busy=false;}return;}
         string original=segment.Text,replacement=Transform(original,layout,target),recovery=original;ClipboardSnapshot saved=null;uint owned=0;bool selected=false,far=IsFar(window),farAlt=false,farCut=false,pasted=false;bool fast=far && farFastFind;IntPtr farSource=IntPtr.Zero;
         busy=true;interrupted=false;
         try {
@@ -265,7 +288,12 @@ sealed class Orbit : Form
             if(interrupted || !SameContext())return;
             if(far){SetClipboardText(replacement);owned=Native.GetClipboardSequenceNumber();farCut=true;Native.ReplaceFar(original.Length,farAlt,fast);}else Native.TypeUnicode(replacement);pasted=true;selected=false;await Task.Delay(far?350:220);
             if(interrupted || !SameContext()){Reset();return;}
-            Native.PostMessage(window,0x50,IntPtr.Zero,target);if(far){preferredFarLayout=target;segment.Text=original;}else {layout=target;segment.Text=replacement;}Conversions++;
+            bool switched=await SwitchInputLayout(target);
+            if(interrupted || !SameContext()){Reset();return;}
+            if(far){preferredFarLayout=target;segment.Text=original;}
+            else if(switched){layout=target;segment.Text=replacement;}
+            else {Reset();Notice("Текст исправлен, но окно не подтвердило смену раскладки. Переключите её вручную.");}
+            Conversions++;
         }catch(Exception ex){LastError=ex.Message;Notice("Замена не выполнена: "+ex.Message);Reset();}
         finally {
             try{if(selected && !interrupted && SameContext()){if(far)Native.SelectFar(original.Length,true,farAlt);else Native.Tap(0x27);}}catch(Exception ex){LastError=ex.Message;Reset();}
