@@ -139,7 +139,7 @@ sealed class Orbit : Form
     {
         Reset();
         using(var settings=new Form())using(var startup=new CheckBox())using(var admin=new CheckBox())using(var apply=new Button())using(var close=new Button())using(var note=new Label()) {
-            settings.Text="Orbit Layout 1.4 beta — Preferences";settings.ClientSize=new Size(570,240);settings.FormBorderStyle=FormBorderStyle.FixedDialog;settings.MaximizeBox=false;settings.MinimizeBox=false;settings.StartPosition=FormStartPosition.CenterScreen;
+            settings.Text="Orbit Layout 1.4.1 beta — Preferences";settings.ClientSize=new Size(570,240);settings.FormBorderStyle=FormBorderStyle.FixedDialog;settings.MaximizeBox=false;settings.MinimizeBox=false;settings.StartPosition=FormStartPosition.CenterScreen;
             startup.Text="Запускать вместе с Windows";startup.AutoSize=true;startup.Location=new Point(20,22);
             string current;try{current=StartupConfig.Mode();}catch(Exception ex){MessageBox.Show(ex.Message,"Проверка автозапуска");return;}startup.Checked=current!="off";
             admin.Text="С правами администратора (для FAR)";admin.AutoSize=true;admin.Location=new Point(40,54);admin.Checked=current!="normal";admin.Enabled=startup.Checked;startup.CheckedChanged+=(s,e)=>admin.Enabled=startup.Checked;
@@ -165,10 +165,22 @@ sealed class Orbit : Form
         IntPtr w=Native.GetForegroundWindow();uint p;uint thread=Native.GetWindowThreadProcessId(w,out p);var g=new Native.Gui();g.size=Marshal.SizeOf(g);Native.GetGUIThreadInfo(thread,ref g);
         var next=IsFar(w)?Native.GetKeyboardLayout(thread):ReadInputLayout(w,g.focus);
         if(w!=window || g.focus!=focus) {Reset("Context: "+window+"/"+focus+" -> "+w+"/"+g.focus);preferredFarLayout=IntPtr.Zero;window=w;focus=g.focus;contextVersion++;password=true;lastPasswordCheck=0;}
+        bool nativePassword;if(TryNativeEditPassword(focus,out nativePassword))password=nativePassword;
         if(next!=layout) {if(preferredFarLayout==next && IsFar(w))segment.Text=Transform(segment.Text,layout,next);else {Reset("Layout: "+layout+" -> "+next);preferredFarLayout=IntPtr.Zero;}layout=next;}
+    }
+    // Standard Win32 Edit controls expose password state synchronously through ES_PASSWORD.
+    // In-place Explorer rename fields must be ready for the very first typed character.
+    static bool TryNativeEditPassword(IntPtr f,out bool isPassword)
+    {
+        isPassword=true;if(f==IntPtr.Zero)return false;
+        var cls=new StringBuilder(256);if(Native.GetClassName(f,cls,256)==0)return false;
+        string name=cls.ToString();
+        if(!name.Equals("Edit",StringComparison.OrdinalIgnoreCase) && !name.StartsWith("WindowsForms10.EDIT.",StringComparison.OrdinalIgnoreCase))return false;
+        isPassword=(Native.GetWindowLong(f,-16)&0x20)!=0;return true;
     }
     static bool IsPassword(IntPtr f)
     {
+        bool nativePassword;if(TryNativeEditPassword(f,out nativePassword))return nativePassword;
         var cls=new StringBuilder(256);Native.GetClassName(f,cls,256);
         if(cls.ToString().IndexOf("edit",StringComparison.OrdinalIgnoreCase)>=0 && (Native.GetWindowLong(f,-16)&0x20)!=0)return true;
         try {var a=AutomationElement.FocusedElement;return a!=null && a.Current.IsPassword;}catch {return true;}

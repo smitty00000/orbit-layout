@@ -1,5 +1,13 @@
 ﻿# Changelog
 
+## 1.4.1-beta.1 — Explorer folder name input
+
+- Determine password state synchronously for standard Win32 Edit controls, including Explorer folder rename fields, so early characters are not dropped while waiting for asynchronous UI Automation.
+- Keep standard password Edit controls excluded through ES_PASSWORD; other controls retain the existing asynchronous check.
+- Checked Explorer new-folder naming, F2 rename, and continued typing. Focus-switch regression covers immediate typing in both directions and exclusion of password input.
+- Keystrokes sent before the rename field itself appears remain unsupported; mismatched text cancels replacement.
+
+
 ## 1.4.0-beta.1 — focused input layout fix
 
 - Request input-language changes through the focused field, with a top-level fallback and verification of the actual input-thread layout.
