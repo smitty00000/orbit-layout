@@ -1,0 +1,6 @@
+dist/
+*.user
+*.suo
+.vs/
+self-test.txt
+clipboard-regression.txt

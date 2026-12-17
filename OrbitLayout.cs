@@ -1,0 +1,310 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Text.RegularExpressions;
+using System.Windows.Automation;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+static class Native
+{
+    public delegate IntPtr Hook(int code, IntPtr w, IntPtr l);
+    [StructLayout(LayoutKind.Sequential)] public struct Key { public uint vk, scan, flags, time; public UIntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] public struct Gui { public int size; public uint flags; public IntPtr active, focus, capture, menu, move, caret; public int left, top, right, bottom; }
+    [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public UNION u; }
+    [StructLayout(LayoutKind.Explicit)] public struct UNION { [FieldOffset(0)] public KI key; [FieldOffset(0)] public MI mouse; }
+    [StructLayout(LayoutKind.Sequential)] public struct KI { public ushort vk, scan; public uint flags, time; public UIntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] public struct MI { public int x,y; public uint data,flags,time; public UIntPtr extra; }
+    [DllImport("user32.dll")] public static extern IntPtr SetWindowsHookEx(int id, Hook hook, IntPtr module, uint thread);
+    [DllImport("user32.dll")] public static extern bool UnhookWindowsHookEx(IntPtr h);
+    [DllImport("user32.dll")] public static extern IntPtr CallNextHookEx(IntPtr h,int c,IntPtr w,IntPtr l);
+    [DllImport("kernel32.dll", CharSet=CharSet.Auto)] public static extern IntPtr GetModuleHandle(string s);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w,int command);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);
+    [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint t, ref Gui g);
+    [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint t);
+    [DllImport("user32.dll")] public static extern int GetKeyboardLayoutList(int size,[Out] IntPtr[] layouts);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr LoadKeyboardLayout(string id, uint flags);
+    [DllImport("user32.dll")] public static extern short GetKeyState(int k);
+    [DllImport("user32.dll")] public static extern uint MapVirtualKeyEx(uint k,uint type,IntPtr layout);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int ToUnicodeEx(uint vk,uint scan,byte[] state,StringBuilder b,int size,uint flags,IntPtr layout);
+    [DllImport("user32.dll")] public static extern uint SendInput(uint n,INPUT[] items,int size);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w,uint msg,IntPtr a,IntPtr b);
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll", CharSet=CharSet.Auto)] public static extern int GetClassName(IntPtr w,StringBuilder s,int n);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr w,StringBuilder s,int n);
+    [DllImport("user32.dll", EntryPoint="GetWindowLongW")] public static extern int GetWindowLong(IntPtr w,int index);
+    public static readonly UIntPtr Marker = new UIntPtr(0x4F524254);
+    public static void Send(List<INPUT> items) { if(SendInput((uint)items.Count,items.ToArray(),Marshal.SizeOf(typeof(INPUT))) != items.Count) throw new InvalidOperationException("Windows заблокировала отправку клавиш. Возможно, окно запущено от администратора."); }
+    public static void Add(List<INPUT> a,int vk,bool up) { bool extended=(vk>=0x21 && vk<=0x28)||vk==0x2D||vk==0x2E||vk==0xA3||vk==0xA5; a.Add(new INPUT { type=1,u=new UNION { key=new KI { vk=(ushort)vk, flags=(uint)((up?2:0)|(extended?1:0)),extra=Marker } } }); }
+    public static void Chord(int modifier,int key) { var a=new List<INPUT>(); Add(a,modifier,false); Add(a,key,false); Add(a,key,true); Add(a,modifier,true); Send(a); }
+    public static void SelectLeft(int count) { var a=new List<INPUT>(); Add(a,0x10,false); for(int i=0;i<count;i++){Add(a,0x25,false);Add(a,0x25,true);} Add(a,0x10,true); Send(a); }
+    public static void SelectFar(int count,bool right,bool alt) { var a=new List<INPUT>();if(alt)Add(a,0x12,false);Add(a,0x10,false);for(int i=0;i<count;i++){Add(a,right?0x27:0x25,false);Add(a,right?0x27:0x25,true);}Add(a,0x10,true);if(alt)Add(a,0x12,true);Send(a); }
+    public static void ReplaceFar(int count,bool alt,bool fast){var a=new List<INPUT>();if(!fast){if(alt)Add(a,0x12,false);Add(a,0x10,false);for(int i=0;i<count;i++){Add(a,0x27,false);Add(a,0x27,true);}Add(a,0x10,true);if(alt)Add(a,0x12,true);}for(int i=0;i<count;i++){Add(a,8,false);Add(a,8,true);}Add(a,0x10,false);Add(a,0x2D,false);Add(a,0x2D,true);Add(a,0x10,true);Send(a);}
+    public static void Tap(int key) { var a=new List<INPUT>(); Add(a,key,false);Add(a,key,true);Send(a); }
+    public static void TypeUnicode(string text){var a=new List<INPUT>();foreach(char c in text)for(int i=0;i<2;i++)a.Add(new INPUT{type=1,u=new UNION{key=new KI{scan=c,flags=(uint)(4|(i==1?2:0)),extra=Marker}}});Send(a);}
+}
+
+sealed class Segment
+{
+    public string Text="";
+    public void Clear() { Text=""; }
+    public void Append(string s) { Text+=s; if(Text.Length>12000) Clear(); }
+    public void Backspace() { if(Text.Length>0) Text=Text.Substring(0,Text.Length-1); }
+}
+
+static class StartupConfig
+{
+    public static string Sid {get {using(var id=System.Security.Principal.WindowsIdentity.GetCurrent())return id.User.Value;}}
+    public static string TaskName {get{return "OrbitLayout-"+Sid;}}
+    public static dynamic Service(){dynamic service=Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service",true));service.Connect();return service;}
+    public static dynamic Find(dynamic folder,string name){try{return folder.GetTask(name);}catch(FileNotFoundException){return null;}catch(COMException ex){if((uint)ex.ErrorCode==0x80070002 || (uint)ex.ErrorCode==0x8004130F)return null;throw;}}
+    public static bool HasTask(){dynamic service=Service();return Find(service.GetFolder("\\"),TaskName)!=null;}
+    public static string Mode(){dynamic service=Service();dynamic task=Find(service.GetFolder("\\"),TaskName);if(task!=null && task.Enabled)return task.Definition.Principal.RunLevel==1?"elevated":"normal";using(var key=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))return key!=null && key.GetValue("OrbitLayout")!=null?"normal":"off";}
+    public static void Register(dynamic service,string name,string executable)
+    {
+        dynamic task=service.NewTask(0);task.RegistrationInfo.Description="Orbit Layout — исправление раскладки; запуск при входе текущего пользователя.";
+        task.Principal.UserId=Sid;task.Principal.LogonType=3;task.Principal.RunLevel=1;
+        dynamic trigger=task.Triggers.Create(9);trigger.UserId=Sid;trigger.Enabled=true;trigger.Delay="PT3S";
+        task.Settings.Enabled=true;task.Settings.AllowDemandStart=true;task.Settings.DisallowStartIfOnBatteries=false;task.Settings.StopIfGoingOnBatteries=false;task.Settings.ExecutionTimeLimit="PT0S";task.Settings.MultipleInstances=2;task.Settings.StartWhenAvailable=true;
+        dynamic action=task.Actions.Create(0);action.Path=executable;action.WorkingDirectory=Path.GetDirectoryName(executable);action.Arguments="";
+        service.GetFolder("\\").RegisterTaskDefinition(name,task,6,Sid,null,3,null);
+    }
+    public static void Apply(string mode,string executable)
+    {
+        if(mode!="off" && mode!="normal" && mode!="elevated")throw new ArgumentException("Неверный режим автозагрузки.");
+        dynamic service=Service();dynamic folder=service.GetFolder("\\");dynamic previous=Find(folder,TaskName);string oldXml=previous==null?null:(string)previous.Xml;
+        using(var key=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")){
+            object oldRun=key.GetValue("OrbitLayout");
+            try{
+                if(mode=="elevated")Register(service,TaskName,executable);else if(previous!=null)folder.DeleteTask(TaskName,0);
+                if(mode=="normal")key.SetValue("OrbitLayout","\""+executable+"\"");else key.DeleteValue("OrbitLayout",false);
+            }catch{
+                try{if(oldXml!=null)folder.RegisterTask(TaskName,oldXml,6,Sid,null,3,null);else if(Find(folder,TaskName)!=null)folder.DeleteTask(TaskName,0);if(oldRun==null)key.DeleteValue("OrbitLayout",false);else key.SetValue("OrbitLayout",oldRun);}catch{}
+                throw;
+            }
+        }
+    }
+}
+
+sealed class Orbit : Form
+{
+    readonly NotifyIcon tray = new NotifyIcon();
+    readonly Segment segment = new Segment();
+    readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer();
+    readonly Dictionary<long,Dictionary<char,char>> maps = new Dictionary<long,Dictionary<char,char>>();
+    Native.Hook keyboard,mouse;
+    IntPtr kh,mh,window,focus,layout,preferredFarLayout;
+    readonly IntPtr russian=Native.LoadKeyboardLayout("00000419",0), english=Native.LoadKeyboardLayout("00000409",0);
+    bool paused,busy,interrupted,password,passwordChecking;
+    int contextVersion;
+    long lastPasswordCheck;
+    int taps; long lastTap,shiftDown;
+    bool shiftUsed,rightShiftHeld,farFastFind;
+    readonly bool integration;
+    public string LastError="";
+    public string LastNotice="";
+    public int Conversions;
+    public string LastReset="";
+    public Orbit(bool test)
+    {
+        integration=test; ShowInTaskbar=false; FormBorderStyle=FormBorderStyle.FixedToolWindow; Opacity=0; Width=0;Height=0;if(test)return;
+        var menu=new ContextMenuStrip();
+        var pause=new ToolStripMenuItem("Приостановить"); pause.CheckOnClick=true; pause.CheckedChanged+=(s,e)=>{paused=pause.Checked;Reset(); tray.Text=paused?"Orbit Layout — пауза":"Orbit Layout — правый Shift × 3";}; menu.Items.Add(pause);
+        menu.Items.Add("Preferences / Настройки…",null,(s,e)=>Preferences());
+        if(!Elevated())menu.Items.Add("Перезапустить от администратора…",null,(s,e)=>RestartElevated());
+        menu.Items.Add("Как пользоваться",null,(s,e)=> MessageBox.Show("Три коротких нажатия правого Shift: русский ↔ английский; румынский → русский.\n\nИсправляется непрерывный фрагмент, набранный после последнего перехода в поле. Пробелы и знаки препинания входят в него. После исправления можно продолжать печатать и исправить фрагмент ещё раз.\n\nЩелчок, навигация, Enter, сочетания Ctrl/Alt, вставка и смена поля сбрасывают фрагмент. Обычный Backspace учитывается. Уже существующий текст не захватывается.\n\nБуфер обмена временно используется и восстанавливается. Перед заменой программа проверяет выделенный текст. Защищённые поля пропускаются, если Windows сообщает, что это пароль.\n\nВыход полностью прекращает наблюдение за клавиатурой. Текст не записывается на диск и не передаётся в сеть.","Orbit Layout"));
+        menu.Items.Add("Выход",null,(s,e)=>Close());tray.ContextMenuStrip=menu;tray.Icon=MakeIcon();tray.Text="Orbit Layout — правый Shift × 3";tray.Visible=!test;
+        keyboard=Keyboard;mouse=Mouse;
+        kh=Native.SetWindowsHookEx(13,keyboard,Native.GetModuleHandle(null),0);mh=Native.SetWindowsHookEx(14,mouse,Native.GetModuleHandle(null),0);
+        if(kh==IntPtr.Zero || mh==IntPtr.Zero)throw new InvalidOperationException("Не удалось включить обработку клавиатуры и мыши.");
+        poll.Interval=100;poll.Tick+=(s,e)=> {if(!busy){RefreshContext();if(Environment.TickCount-lastPasswordCheck>400)CheckPasswordAsync();}};poll.Start();
+        Shown+=(s,e)=>Hide();
+        if(!test)tray.ShowBalloonTip(3500,"Orbit Layout работает","Для исправления нажмите правый Shift три раза. Меню — правой кнопкой по значку.",ToolTipIcon.Info);
+    }
+    static Icon MakeIcon() { using(var b=new Bitmap(32,32))using(var g=Graphics.FromImage(b)){g.Clear(Color.FromArgb(35,83,153));using(var f=new Font("Segoe UI",15,FontStyle.Bold))g.DrawString("Я",f,Brushes.White,3,2); using(var raw=Icon.FromHandle(b.GetHicon())){var result=(Icon)raw.Clone();DestroyIcon(raw.Handle);return result;}} }
+    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+    static bool Elevated(){using(var identity=System.Security.Principal.WindowsIdentity.GetCurrent())return new System.Security.Principal.WindowsPrincipal(identity).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);}
+    void RestartElevated(){try{Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--wait-for-exit "+Process.GetCurrentProcess().Id){UseShellExecute=true,Verb="runas"});Close();}catch(System.ComponentModel.Win32Exception ex){if(ex.NativeErrorCode!=1223)MessageBox.Show(ex.Message,"Orbit Layout");}}
+    static bool IsFar(IntPtr w){var title=new StringBuilder(1024);Native.GetWindowText(w,title,title.Capacity);return Regex.IsMatch(title.ToString(),@"\bFar(?:\s+(?:Manager|\d)|-Test\b)",RegexOptions.IgnoreCase);}
+    void Preferences()
+    {
+        Reset();
+        using(var settings=new Form())using(var startup=new CheckBox())using(var admin=new CheckBox())using(var apply=new Button())using(var close=new Button())using(var note=new Label()) {
+            settings.Text="Orbit Layout 1.3.1 beta — Preferences";settings.ClientSize=new Size(570,240);settings.FormBorderStyle=FormBorderStyle.FixedDialog;settings.MaximizeBox=false;settings.MinimizeBox=false;settings.StartPosition=FormStartPosition.CenterScreen;
+            startup.Text="Запускать вместе с Windows";startup.AutoSize=true;startup.Location=new Point(20,22);
+            string current;try{current=StartupConfig.Mode();}catch(Exception ex){MessageBox.Show(ex.Message,"Проверка автозапуска");return;}startup.Checked=current!="off";
+            admin.Text="С правами администратора (для FAR)";admin.AutoSize=true;admin.Location=new Point(40,54);admin.Checked=current!="normal";admin.Enabled=startup.Checked;startup.CheckedChanged+=(s,e)=>admin.Enabled=startup.Checked;
+            note.Text="Нажмите «Применить». Для повышенного запуска Windows может\nпопросить подтверждение один раз. При следующих входах запросов\nи ручного перезапуска не будет. Пароль программа не сохраняет.\n\nСначала поместите программу в постоянную папку.";note.AutoSize=true;note.Location=new Point(20,91);
+            apply.Text="Применить";apply.Location=new Point(345,197);apply.Size=new Size(100,28);
+            apply.Click+=async(s,e)=>{
+                string desired=startup.Checked?(admin.Checked?"elevated":"normal"):"off";apply.Enabled=false;close.Enabled=false;startup.Enabled=false;admin.Enabled=false;
+                try{
+                    if(!Elevated() && (desired=="elevated" || StartupConfig.HasTask())){
+                        var process=Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--configure-startup "+desired+" "+StartupConfig.Sid){UseShellExecute=true,Verb="runas"});await Task.Run(()=>process.WaitForExit());if(process.ExitCode!=0)throw new InvalidOperationException("Windows не применила настройку автозагрузки.");process.Dispose();
+                    }else StartupConfig.Apply(desired,Application.ExecutablePath);
+                    note.Text=desired=="elevated"?"Готово. При входе в Windows программа будет запускаться\nот администратора через планировщик, без ручного перезапуска.":desired=="normal"?"Готово. Включён обычный автозапуск при входе в Windows.":"Автозапуск отключён.";
+                }catch(System.ComponentModel.Win32Exception ex){if(ex.NativeErrorCode==1223)note.Text="Подтверждение отменено. Настройка не изменена.";else MessageBox.Show(settings,ex.Message,"Автозапуск");}catch(Exception ex){MessageBox.Show(settings,ex.Message,"Автозапуск");}
+                finally{apply.Enabled=true;close.Enabled=true;startup.Enabled=true;admin.Enabled=startup.Checked;}
+            };
+            close.Text="Закрыть";close.Location=new Point(455,197);close.Size=new Size(95,28);close.DialogResult=DialogResult.OK;settings.AcceptButton=apply;settings.CancelButton=close;
+            settings.Controls.Add(startup);settings.Controls.Add(admin);settings.Controls.Add(note);settings.Controls.Add(apply);settings.Controls.Add(close);settings.ShowDialog();
+        }
+    }
+    void Reset([System.Runtime.CompilerServices.CallerMemberName]string reason=""){LastReset=reason;segment.Clear();taps=0;farFastFind=false;}
+    void RefreshContext()
+    {
+        IntPtr w=Native.GetForegroundWindow();uint p;uint thread=Native.GetWindowThreadProcessId(w,out p);var g=new Native.Gui();g.size=Marshal.SizeOf(g);Native.GetGUIThreadInfo(thread,ref g);
+        var next=Native.GetKeyboardLayout(thread);
+        if(w!=window || g.focus!=focus) {Reset("Context: "+window+"/"+focus+" -> "+w+"/"+g.focus);preferredFarLayout=IntPtr.Zero;window=w;focus=g.focus;contextVersion++;password=true;lastPasswordCheck=0;}
+        if(next!=layout) {if(preferredFarLayout==next && IsFar(w))segment.Text=Transform(segment.Text,layout,next);else {Reset("Layout: "+layout+" -> "+next);preferredFarLayout=IntPtr.Zero;}layout=next;}
+    }
+    static bool IsPassword(IntPtr f)
+    {
+        var cls=new StringBuilder(256);Native.GetClassName(f,cls,256);
+        if(cls.ToString().IndexOf("edit",StringComparison.OrdinalIgnoreCase)>=0 && (Native.GetWindowLong(f,-16)&0x20)!=0)return true;
+        try {var a=AutomationElement.FocusedElement;return a!=null && a.Current.IsPassword;}catch {return true;}
+    }
+    async void CheckPasswordAsync()
+    {
+        if(passwordChecking || IsDisposed)return;
+        passwordChecking=true;lastPasswordCheck=Environment.TickCount;int version=contextVersion;IntPtr f=focus;
+        try {bool result=await Task.Run(()=>IsPassword(f));if(version==contextVersion){password=result;if(result)Reset();}}catch {password=true;Reset();}finally{passwordChecking=false;}
+    }
+    IntPtr Mouse(int code,IntPtr w,IntPtr l)
+    {if(code>=0 && (w.ToInt32()==0x201 || w.ToInt32()==0x204 || w.ToInt32()==0x207 || w.ToInt32()==0x20A || w.ToInt32()==0x20B)){if(busy)interrupted=true;else {Reset();password=true;contextVersion++;lastPasswordCheck=0;}}return Native.CallNextHookEx(mh,code,w,l);}
+    IntPtr Keyboard(int code,IntPtr w,IntPtr l)
+    {
+        if(code<0)return Native.CallNextHookEx(kh,code,w,l);
+        var k=(Native.Key)Marshal.PtrToStructure(l,typeof(Native.Key));
+        if(k.extra==Native.Marker || ((!integration || busy) && (k.flags&16)!=0))return Native.CallNextHookEx(kh,code,w,l);
+        bool down=w.ToInt32()==0x100 || w.ToInt32()==0x104;int vk=(int)k.vk;
+        if(busy){interrupted=true;return Native.CallNextHookEx(kh,code,w,l);}
+        if(paused)return Native.CallNextHookEx(kh,code,w,l);
+        try {
+            RefreshContext();
+            if(vk==0xA1){
+                if(down){if(!rightShiftHeld){rightShiftHeld=true;shiftDown=Environment.TickCount & 0x7fffffff;shiftUsed=false;}}
+                else {rightShiftHeld=false;long now=Environment.TickCount & 0x7fffffff;if(!shiftUsed && now-shiftDown<450){taps=now-lastTap<=550?taps+1:1;lastTap=now;if(taps==3){taps=0;BeginInvoke(new Action(async ()=>await ConvertSegment()));}}else taps=0;}
+            } else if(down) {
+                shiftUsed=true;taps=0;
+                bool ctrl=Held(0x11),alt=Held(0x12);
+                if(vk==0x10 || vk==0xA0 || vk==0x14) { }
+                else if(vk==0x11 || vk==0x12 || vk==0xA2 || vk==0xA3 || vk==0xA4 || vk==0xA5) { }
+                else if(ctrl || (alt && !(IsFar(window) && ((vk>=0x30 && vk<=0x5A)||vk==0x20))) || Held(0x5B) || Held(0x5C))Reset();
+                else if(password)Reset();
+                else if(vk==8){if(Held(0x10))Reset();else segment.Backspace();}
+                else if(vk==13 || vk==9 || vk==27 || (vk>=0x21 && vk<=0x2F) || (vk>=0x70 && vk<=0x87)){Reset();if(vk==9){password=true;contextVersion++;lastPasswordCheck=0;}}
+                else {if(alt && IsFar(window))farFastFind=true;string s=integration && vk==0xE7?new string((char)k.scan,1):Translate(vk,layout,Held(0x10),(Native.GetKeyState(0x14)&1)!=0);if(s.Length>0){segment.Append(s);}}
+            }
+        }catch {Reset();}
+        return Native.CallNextHookEx(kh,code,w,l);
+    }
+    static bool Held(int key){return (Native.GetKeyState(key)&0x8000)!=0;}
+    static string Translate(int vk,IntPtr h,bool shift,bool caps)
+    {
+        var state=new byte[256];if(shift)state[0x10]=128;if(caps)state[0x14]=1;
+        var b=new StringBuilder(16);int n=Native.ToUnicodeEx((uint)vk,Native.MapVirtualKeyEx((uint)vk,0,h),state,b,16,4,h);
+        return n>0?b.ToString(0,n):"";
+    }
+    Dictionary<char,char> Map(IntPtr source,IntPtr target)
+    {
+        long id=(source.ToInt64()<<32)^target.ToInt64();Dictionary<char,char> map;
+        if(maps.TryGetValue(id,out map))return map;map=new Dictionary<char,char>();
+        for(int vk=0x20;vk<=0xE2;vk++) {if(vk!=0x20 && !(vk>=0x30 && vk<=0x5A) && !(vk>=0xBA && vk<=0xC0) && !(vk>=0xDB && vk<=0xDF) && vk!=0xE2)continue;for(int s=0;s<2;s++) {string a=Translate(vk,source,s==1,false),b=Translate(vk,target,s==1,false);if(a.Length==1 && b.Length==1 && !map.ContainsKey(a[0]))map.Add(a[0],b[0]);}}
+        maps[id]=map;return map;
+    }
+    public string Transform(string text,IntPtr source,IntPtr target)
+    {var map=Map(source,target);var b=new StringBuilder();foreach(char c in text){char d;b.Append(map.TryGetValue(c,out d)?d:c);}return b.ToString();}
+    bool FarMatches(string actual,string expected,out IntPtr source)
+    {
+        var candidates=new List<IntPtr>();if(preferredFarLayout!=IntPtr.Zero)candidates.Add(preferredFarLayout);candidates.Add(layout);candidates.Add(russian);candidates.Add(english);
+        int count=Native.GetKeyboardLayoutList(0,null);var all=new IntPtr[count];Native.GetKeyboardLayoutList(count,all);foreach(var h in all)if((h.ToInt64()&0x3ff)==0x18)candidates.Add(h);
+        foreach(var h in candidates)if(actual==Transform(expected,layout,h)){source=h;return true;}source=IntPtr.Zero;return false;
+    }
+    ClipboardSnapshot SaveClipboard(){return RawClipboard.Capture(Handle);}
+    bool SameContext(){uint p;uint t=Native.GetWindowThreadProcessId(Native.GetForegroundWindow(),out p);var g=new Native.Gui();g.size=Marshal.SizeOf(g);Native.GetGUIThreadInfo(t,ref g);return Native.GetForegroundWindow()==window && g.focus==focus;}
+    async Task ConvertSegment()
+    {
+        await Task.Delay(60);
+        if(busy || paused)return;RefreshContext();
+        if(password){Notice("В поле пароля исправление отключено.");return;}
+        int lang=(int)(layout.ToInt64()&0xffff);IntPtr target=lang==0x419?english:russian;
+        if(lang!=0x419 && (lang&0x3ff)!=9 && (lang&0x3ff)!=0x18){Notice("Поддерживаются русская, английская и румынская раскладки.");return;}
+        if(segment.Text.Length==0){Native.PostMessage(window,0x50,IntPtr.Zero,target);Notice("Раскладка переключена. Нет непрерывного набранного фрагмента для замены.");return;}
+        string original=segment.Text,replacement=Transform(original,layout,target),recovery=original;ClipboardSnapshot saved=null;uint owned=0;bool selected=false,far=IsFar(window),farAlt=false,farCut=false,pasted=false;bool fast=far && farFastFind;IntPtr farSource=IntPtr.Zero;
+        busy=true;interrupted=false;
+        try {
+            if(Held(0x10)||Held(0x11)||Held(0x12)||Held(0x5B)||Held(0x5C)){Notice("Отпустите клавиши Shift, Ctrl и Alt перед исправлением.");return;}
+            IntPtr checkedFocus=focus;if(await Task.Run(()=>IsPassword(checkedFocus)))return;
+            if(interrupted || !SameContext())return;
+            saved=SaveClipboard();SetClipboardText("OrbitLayout-"+Guid.NewGuid().ToString());owned=Native.GetClipboardSequenceNumber();
+            if(!fast){Native.SelectLeft(original.Length);selected=true;await Task.Delay(90);}
+            if(interrupted || !SameContext())return;
+            Native.Chord(0x11,far?0x2D:0x43);await Task.Delay(140);
+            uint copied=Native.GetClipboardSequenceNumber();string actual=RawClipboard.GetText(Handle);
+            if(far && !fast && (copied==owned || !FarMatches(actual,original,out farSource))){
+                owned=copied;if(interrupted || !SameContext())return;
+                Native.SelectFar(original.Length,true,false);selected=false;await Task.Delay(70);
+                if(interrupted || !SameContext())return;
+                Native.SelectFar(original.Length,false,true);selected=true;farAlt=true;await Task.Delay(90);
+                if(interrupted || !SameContext())return;
+                Native.Chord(0x11,0x2D);await Task.Delay(140);copied=Native.GetClipboardSequenceNumber();actual=RawClipboard.GetText(Handle);
+            }
+            bool match=far?FarMatches(actual,original,out farSource):actual==original;
+            if(copied==owned || !match){owned=copied;Notice("Текст у курсора отличается от набранного. Замена отменена.");return;}owned=copied;
+            if(far){target=(farSource.ToInt64()&0xffff)==0x419?english:russian;replacement=Transform(actual,farSource,target);recovery=actual;}
+            if(interrupted || !SameContext())return;
+            if(far){SetClipboardText(replacement);owned=Native.GetClipboardSequenceNumber();farCut=true;Native.ReplaceFar(original.Length,farAlt,fast);}else Native.TypeUnicode(replacement);pasted=true;selected=false;await Task.Delay(far?350:220);
+            if(interrupted || !SameContext()){Reset();return;}
+            Native.PostMessage(window,0x50,IntPtr.Zero,target);if(far){preferredFarLayout=target;segment.Text=original;}else {layout=target;segment.Text=replacement;}Conversions++;
+        }catch(Exception ex){LastError=ex.Message;Notice("Замена не выполнена: "+ex.Message);Reset();}
+        finally {
+            try{if(selected && !interrupted && SameContext()){if(far)Native.SelectFar(original.Length,true,farAlt);else Native.Tap(0x27);}}catch(Exception ex){LastError=ex.Message;Reset();}
+            if(farCut && !pasted){if(Native.GetClipboardSequenceNumber()==owned){try{SetClipboardText(recovery);}catch{}}if(saved!=null)saved.Dispose();saved=null;Reset();Notice("Ошибка при отправке замены. Исходный фрагмент оставлен в буфере обмена для восстановления через Shift+Insert.");}
+            if(saved!=null && owned!=0 && Native.GetClipboardSequenceNumber()==owned) {try {saved.Restore(Handle,owned);}catch {Notice("Не удалось восстановить буфер обмена: он занят другой программой.");}}
+            if(saved!=null)saved.Dispose();
+            busy=false;
+        }
+    }
+    void SetClipboardText(string text){RawClipboard.SetText(text,Handle);}
+    void Notice(string s){LastNotice=s;if(!integration)tray.ShowBalloonTip(3500,"Orbit Layout",s,ToolTipIcon.Info);}
+    protected override void Dispose(bool disposing){if(kh!=IntPtr.Zero){Native.UnhookWindowsHookEx(kh);kh=IntPtr.Zero;}if(mh!=IntPtr.Zero){Native.UnhookWindowsHookEx(mh);mh=IntPtr.Zero;}if(disposing){poll.Dispose();tray.Visible=false;tray.Dispose();}base.Dispose(disposing);}
+    [STAThread] static void Main(string[] args)
+    {
+        Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+        if((args.Length==2 || args.Length==3) && args[0]=="--configure-startup") {try{if(args.Length==3 && args[2]!=StartupConfig.Sid)throw new InvalidOperationException("Подтвердите повышение прав для той же учётной записи Windows.");StartupConfig.Apply(args[1],Application.ExecutablePath);Environment.ExitCode=0;}catch(Exception ex){MessageBox.Show(ex.Message,"Orbit Layout — автозагрузка");Environment.ExitCode=1;}return;}
+        if(args.Length==2 && args[0]=="--wait-for-exit"){int pid;if(int.TryParse(args[1],out pid)){try{Process.GetProcessById(pid).WaitForExit(7000);}catch(ArgumentException){}}}
+        bool test=args.Length==1 && args[0]=="--self-test";
+        using(var singleton=new Mutex(false,test?"Local\\OrbitLayout-PublicSelfTest":"Local\\OrbitLayout-1")) {
+            if(!singleton.WaitOne(0,false)){if(!test)MessageBox.Show("Orbit Layout уже работает. Значок находится в трее.");Environment.ExitCode=1;return;}
+            try {using(var app=new Orbit(test)){if(test)SelfTest(app);else Application.Run(app);}}
+            catch(Exception ex){if(test){Console.Error.WriteLine(ex);Environment.ExitCode=1;}else MessageBox.Show(ex.Message,"Orbit Layout");}
+            finally{singleton.ReleaseMutex();}
+        }
+    }
+    static void SelfTest(Orbit app)
+    {
+        var en=Native.LoadKeyboardLayout("00000409",0);var ru=Native.LoadKeyboardLayout("00000419",0);var ro=Native.LoadKeyboardLayout("00010418",0);
+        var report=new StringBuilder();int failed=0;
+        Action<string,string,string> check=(name,actual,expected)=>{bool ok=actual==expected;report.AppendLine((ok?"PASS ":"FAIL ")+name+" | "+actual+" | expected "+expected);if(!ok)failed++;};
+        check("EN -> RU",app.Transform("Ghbdtn? vbh!",en,ru),"Привет, мир!");
+        check("RU -> EN",app.Transform("Руддщ цщкдв!",ru,en),"Hello world!");
+        check("spaces",app.Transform("a b  c",en,ru),"ф и  с");
+        check("round trip",app.Transform(app.Transform("Test 123! @#$%^&*()",en,ru),ru,en),"Test 123! @#$%^&*()");
+        check("Romanian letters",app.Transform("asdf",ro,ru),"фыва");
+        check("Romanian diacritics",app.Transform("ăîșțâ",ro,ru),"хъжэ\\");
+        var segment=new Segment();segment.Append("abc");segment.Backspace();check("Backspace",segment.Text,"ab");segment.Clear();check("Reset",segment.Text,"");
+        report.AppendLine("Failures: "+failed);File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"self-test.txt"),report.ToString(),Encoding.UTF8);Environment.ExitCode=failed==0?0:1;
+    }
+
+}
+
