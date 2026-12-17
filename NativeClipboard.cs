@@ -4,9 +4,9 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
-[assembly: System.Reflection.AssemblyVersion("1.5.0.1")]
-[assembly: System.Reflection.AssemblyFileVersion("1.5.0.1")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.5.0-beta.2")]
+[assembly: System.Reflection.AssemblyVersion("1.5.1.1")]
+[assembly: System.Reflection.AssemblyFileVersion("1.5.1.1")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.5.1-beta.2")]
 
 [assembly: System.Reflection.AssemblyProduct("Orbit Layout")]
 // Eager native clipboard ownership. No IDataObject or OleFlushClipboard.

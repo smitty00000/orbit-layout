@@ -53,11 +53,36 @@ static class UpdateService
     }
     static bool Allowed(Uri u){return u.Scheme=="https" && u.IsDefaultPort && string.IsNullOrEmpty(u.UserInfo) && (u.Host=="github.com" || u.Host=="api.github.com" || u.Host=="release-assets.githubusercontent.com" || u.Host=="objects.githubusercontent.com");}
     public static byte[] Download(string url,int limit,CancellationToken cancel)
+    {return Download(url,limit,cancel,DateTime.UtcNow.AddSeconds(30));}
+    internal static T RetryNetwork<T>(Func<int,T> attempt,DateTime deadline,CancellationToken cancel,Action<int> pause)
+    {
+        while(true){
+            cancel.ThrowIfCancellationRequested();int remaining=(int)Math.Ceiling((deadline-DateTime.UtcNow).TotalMilliseconds);
+            if(remaining<=0)throw new TimeoutException("За 30 секунд соединение не разрешено или сервер недоступен. Разрешите доступ в файрволе и повторите обновление.");
+            try{return attempt(Math.Min(remaining,10000));}
+            catch(WebException ex){
+                cancel.ThrowIfCancellationRequested();
+                bool transient=ex.Status==WebExceptionStatus.ConnectFailure || ex.Status==WebExceptionStatus.ConnectionClosed || ex.Status==WebExceptionStatus.Timeout || ex.Status==WebExceptionStatus.NameResolutionFailure || ex.Status==WebExceptionStatus.ProxyNameResolutionFailure || ex.Status==WebExceptionStatus.ReceiveFailure || ex.Status==WebExceptionStatus.SendFailure;
+                if(!transient)throw;
+                remaining=(int)Math.Ceiling((deadline-DateTime.UtcNow).TotalMilliseconds);if(remaining<=0)throw new TimeoutException("За 30 секунд соединение не разрешено или сервер недоступен. Разрешите доступ в файрволе и повторите обновление.",ex);
+                pause(Math.Min(1000,remaining));
+            }
+        }
+    }
+    static byte[] Download(string url,int limit,CancellationToken cancel,DateTime deadline)
+    {
+        using(var budget=CancellationTokenSource.CreateLinkedTokenSource(cancel)){
+            double left=(deadline-DateTime.UtcNow).TotalMilliseconds;if(left<=0)throw new TimeoutException("Истекло время ожидания доступа к GitHub (30 секунд).");budget.CancelAfter((int)Math.Min(int.MaxValue,Math.Ceiling(left)));
+            try{return RetryNetwork(timeout=>DownloadOnce(url,limit,budget.Token,timeout),deadline,budget.Token,ms=>{if(budget.Token.WaitHandle.WaitOne(ms))budget.Token.ThrowIfCancellationRequested();});}
+            catch(OperationCanceledException){cancel.ThrowIfCancellationRequested();throw new TimeoutException("Истекло время ожидания доступа к GitHub (30 секунд). Разрешите доступ в файрволе и повторите обновление.");}
+        }
+    }
+    static byte[] DownloadOnce(string url,int limit,CancellationToken cancel,int timeout)
     {
         ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;Uri uri=new Uri(url);
         for(int hop=0;hop<6;hop++){
             if(!Allowed(uri))throw new InvalidDataException("Адрес загрузки не принадлежит GitHub.");cancel.ThrowIfCancellationRequested();
-            var request=(HttpWebRequest)WebRequest.Create(uri);request.AllowAutoRedirect=false;request.Timeout=15000;request.ReadWriteTimeout=15000;request.UserAgent="OrbitLayout/"+CurrentTag;request.Accept="application/vnd.github+json";
+            var request=(HttpWebRequest)WebRequest.Create(uri);request.AllowAutoRedirect=false;request.Timeout=timeout;request.ReadWriteTimeout=timeout;request.UserAgent="OrbitLayout/"+CurrentTag;request.Accept="application/vnd.github+json";
             using(cancel.Register(()=>request.Abort()))using(var response=(HttpWebResponse)request.GetResponse()){
                 int status=(int)response.StatusCode;if(status>=300 && status<400){string next=response.Headers["Location"];if(string.IsNullOrEmpty(next))throw new InvalidDataException("Пустое перенаправление.");uri=new Uri(uri,next);continue;}
                 if(status!=200 || response.ContentLength>limit)throw new InvalidDataException("Неверный ответ или слишком большой файл.");
@@ -98,7 +123,8 @@ static class UpdateService
     }
     public static string Stage(ReleaseInfo info,CancellationToken cancel)
     {
-        byte[] zip=Download(info.ZipUrl,8*1024*1024,cancel);string checksum=Encoding.UTF8.GetString(Download(info.HashUrl,4096,cancel));Verify(zip,checksum,info);
+        DateTime deadline=DateTime.UtcNow.AddSeconds(30);
+        byte[] zip=Download(info.ZipUrl,8*1024*1024,cancel,deadline);string checksum=Encoding.UTF8.GetString(Download(info.HashUrl,4096,cancel,deadline));Verify(zip,checksum,info);
         string folder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,".orbit-update-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
         File.WriteAllBytes(Path.Combine(folder,"package.zip"),zip);File.Copy(Application.ExecutablePath,Path.Combine(folder,"OrbitLayout.Update.exe"));return folder;
     }
@@ -112,9 +138,11 @@ static class UpdateService
             try{using(var previous=Process.GetProcessById(pid)){if(!string.Equals(previous.MainModule.FileName,target,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Другой путь процесса.");if(!previous.WaitForExit(30000))throw new InvalidOperationException("Orbit Layout ещё выполняет работу.");}}catch(ArgumentException){}
             restart=true;
             // Re-fetch metadata in the trusted helper instead of trusting command-line hashes.
-            var info=Select(Encoding.UTF8.GetString(Download(ReleasesApi,2*1024*1024,CancellationToken.None)),null,args[2]);if(info==null)throw new InvalidDataException("Релиз больше недоступен.");
-            string package=Path.Combine(stage,"package.zip");if(new FileInfo(package).Length>8*1024*1024)throw new InvalidDataException("Слишком большой ZIP.");
-            byte[] zip=File.ReadAllBytes(package);Verify(zip,Encoding.UTF8.GetString(Download(info.HashUrl,4096,CancellationToken.None)),info);
+            byte[] zip=AwaitFirewall((deadline,cancel)=>{
+                var info=Select(Encoding.UTF8.GetString(Download(ReleasesApi,2*1024*1024,cancel,deadline)),null,args[2]);if(info==null)throw new InvalidDataException("Релиз больше недоступен.");
+                string package=Path.Combine(stage,"package.zip");if(new FileInfo(package).Length>8*1024*1024)throw new InvalidDataException("Слишком большой ZIP.");
+                byte[] bytes=File.ReadAllBytes(package);Verify(bytes,Encoding.UTF8.GetString(Download(info.HashUrl,4096,cancel,deadline)),info);return bytes;
+            });
             string token=Path.GetFileName(stage).Substring(".orbit-update-".Length),ack=Path.Combine(stage,"healthy");
             Install(zip,target,version,path=>{
                 bool healthy=false;try{
@@ -129,6 +157,21 @@ static class UpdateService
             try{File.WriteAllText(Path.Combine(stage,"result.txt"),ex.Message,Encoding.UTF8);}catch{}
             MessageBox.Show("Обновление не установлено. Предыдущая версия сохранена.\n\n"+ex.Message,"Orbit Layout — обновление");Environment.ExitCode=1;
         }
+    }
+    static T AwaitFirewall<T>(Func<DateTime,CancellationToken,T> operation)
+    {
+        T result=default(T);Exception error=null;bool completed=false;DateTime deadline=DateTime.UtcNow.AddSeconds(30);
+        using(var cancel=new CancellationTokenSource())using(var form=new Form())using(var message=new Label())using(var stop=new Button())using(var timer=new System.Windows.Forms.Timer()){
+            form.Text="Orbit Layout — ожидание доступа";form.ClientSize=new Size(530,170);form.StartPosition=FormStartPosition.CenterScreen;form.FormBorderStyle=FormBorderStyle.FixedDialog;form.MinimizeBox=false;form.MaximizeBox=false;
+            message.SetBounds(20,20,490,95);stop.Text="Отмена";stop.SetBounds(390,125,120,30);stop.Click+=(s,e)=>cancel.Cancel();
+            Action refresh=()=>{message.Text="Устанавливаю обновление. Ожидаю соединение с GitHub.\nЕсли файрвол запросил доступ — разрешите его.\n\nОсталось: "+Math.Max(0,(int)Math.Ceiling((deadline-DateTime.UtcNow).TotalSeconds))+" сек. Повторные попытки выполняются автоматически.";};refresh();
+            timer.Interval=200;timer.Tick+=(s,e)=>{refresh();if(DateTime.UtcNow>=deadline)cancel.Cancel();};
+            form.FormClosing+=(s,e)=>{if(!completed){e.Cancel=true;cancel.Cancel();stop.Enabled=false;}};
+            form.Shown+=async(s,e)=>{timer.Start();try{result=await Task.Run(()=>operation(deadline,cancel.Token));}catch(Exception ex){error=ex;}finally{completed=true;timer.Stop();form.Close();}};
+            form.Controls.AddRange(new Control[]{message,stop});form.ShowDialog();
+        }
+        if(error is OperationCanceledException){if(DateTime.UtcNow>=deadline)throw new TimeoutException("Истекло время ожидания доступа к GitHub (30 секунд). Разрешите доступ в файрволе и повторите обновление.");throw new OperationCanceledException("Обновление отменено пользователем.");}
+        if(error!=null)throw error;return result;
     }
     public static void Acknowledge(string token){if(!Regex.IsMatch(token??"",@"^[a-f0-9]{32}$"))return;string folder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,".orbit-update-"+token);if(Directory.Exists(folder))File.WriteAllText(Path.Combine(folder,"healthy"),CurrentTag);}
 }
@@ -161,7 +204,7 @@ sealed partial class Orbit
             install.Click+=async(s,e)=>{
                 if(busy){status.Text="Дождитесь завершения исправления текста и нажмите ещё раз.";return;}
                 if(availableUpdate==null || !UpdateSettings.Enabled || checkingUpdate || installingUpdate)return;
-                installingUpdate=true;bool wasPaused=paused;paused=true;Reset();check.Enabled=false;install.Enabled=false;close.Enabled=false;dialog.ControlBox=false;status.Text="Загружаю и проверяю обновление…";
+                installingUpdate=true;bool wasPaused=paused;paused=true;Reset();check.Enabled=false;install.Enabled=false;close.Enabled=false;dialog.ControlBox=false;status.Text="Загружаю и проверяю обновление…\nЕсли файрвол запросил доступ — разрешите его.\nОжидание соединения и повторные попытки — до 30 секунд.";
                 try{var info=availableUpdate;string folder=await Task.Run(()=>UpdateService.Stage(info,CancellationToken.None));
                     var helper=Process.Start(new ProcessStartInfo(Path.Combine(folder,"OrbitLayout.Update.exe"),"--apply-update "+Process.GetCurrentProcess().Id+" "+info.Version.Tag){UseShellExecute=false,WorkingDirectory=folder,CreateNoWindow=true});if(helper==null)throw new InvalidOperationException("Не удалось запустить установку.");dialog.Close();Close();
                 }catch(UnauthorizedAccessException){updateStatus="Нет права записи в папку программы. Перезапустите Orbit Layout от администратора через меню трея и повторите обновление.";}

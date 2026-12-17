@@ -1,5 +1,14 @@
 ﻿# Changelog
 
+## 1.5.1-beta.2 — wait for firewall approval
+
+- Retry transient connection failures within a shared 30-second deadline for each network stage, including immediate firewall denials.
+- Show the installer countdown and Cancel button while waiting for GitHub access.
+- Do not retry HTTP rejections, certificate failures or invalid packages. Firewall rules remain under user control.
+- Tested transient denial followed by success, cancellation, a measured 30000 ms persistent-denial limit, actual GitHub downloads, checksum validation and rollback.
+- Same fix as locally installed 1.5.1-beta.1; beta.2 allows testing delivery from GitHub.
+
+
 ## 1.5.0-beta.2 — update delivery test
 
 - Small visible change: About now says 'Made together to make typing easier' in Russian.
