@@ -104,7 +104,10 @@ sealed partial class Orbit : Form
     Native.Hook keyboard,mouse;
     IntPtr kh,mh,window,focus,layout,preferredFarLayout;
     readonly IntPtr russian=Native.LoadKeyboardLayout("00000419",0), english=Native.LoadKeyboardLayout("00000409",0);
-    bool paused,busy,interrupted,password,passwordChecking,remoteInput;
+    bool paused,busy,interrupted,passwordChecking,remoteInput;
+    enum FieldState { Unknown, Plain, Protected }
+    FieldState fieldState;
+    static int probes;
     internal static bool RemoteEnabled {
         get { try {return Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Orbit Layout","RemoteInput",0),1);} catch {return false;} }
         set { Registry.SetValue(@"HKEY_CURRENT_USER\Software\Orbit Layout","RemoteInput",value?1:0,RegistryValueKind.DWord); }
@@ -116,7 +119,7 @@ sealed partial class Orbit : Form
         return (key.flags&Injected)!=0 && (!allowRemote || converting);
     }
     int contextVersion;
-    long lastPasswordCheck;
+    int lastPasswordCheck;
     int taps; long lastTap,shiftDown;
     bool shiftUsed,rightShiftHeld,farFastFind;
     readonly bool integration;
@@ -138,7 +141,7 @@ sealed partial class Orbit : Form
         keyboard=Keyboard;mouse=Mouse;
         kh=Native.SetWindowsHookEx(13,keyboard,Native.GetModuleHandle(null),0);mh=Native.SetWindowsHookEx(14,mouse,Native.GetModuleHandle(null),0);
         if(kh==IntPtr.Zero || mh==IntPtr.Zero)throw new InvalidOperationException("Не удалось включить обработку клавиатуры и мыши.");
-        poll.Interval=100;poll.Tick+=(s,e)=> {if(!busy){RefreshContext();if(Environment.TickCount-lastPasswordCheck>400)CheckPasswordAsync();}};poll.Start();StartUpdates();
+        poll.Interval=100;poll.Tick+=(s,e)=> {if(!busy){RefreshContext();if(Due(Environment.TickCount,lastPasswordCheck,fieldState==FieldState.Unknown?100:400))CheckPasswordAsync();}};poll.Start();StartUpdates();
         Shown+=(s,e)=>Hide();
         if(!test)tray.ShowBalloonTip(3500,"Orbit Layout работает","Для исправления нажмите правый Shift три раза. Меню — правой кнопкой по значку.",ToolTipIcon.Info);
     }
@@ -191,8 +194,8 @@ sealed partial class Orbit : Form
     {
         IntPtr w=Native.GetForegroundWindow();uint p;uint thread=Native.GetWindowThreadProcessId(w,out p);var g=new Native.Gui();g.size=Marshal.SizeOf(g);Native.GetGUIThreadInfo(thread,ref g);
         var next=IsFar(w)?Native.GetKeyboardLayout(thread):ReadInputLayout(w,g.focus);
-        if(w!=window || g.focus!=focus) {Reset("Context: "+window+"/"+focus+" -> "+w+"/"+g.focus);preferredFarLayout=IntPtr.Zero;window=w;focus=g.focus;contextVersion++;password=true;lastPasswordCheck=0;}
-        bool nativePassword;if(TryNativeEditPassword(focus,out nativePassword))password=nativePassword;
+        if(w!=window || g.focus!=focus) {Reset("Context: "+window+"/"+focus+" -> "+w+"/"+g.focus);preferredFarLayout=IntPtr.Zero;window=w;focus=g.focus;InvalidateField();}
+        bool nativePassword;if(TryNativeEditPassword(focus,out nativePassword))fieldState=nativePassword?FieldState.Protected:FieldState.Plain;
         if(next!=layout) {if(preferredFarLayout==next && IsFar(w))segment.Text=Transform(segment.Text,layout,next);else {Reset("Layout: "+layout+" -> "+next);preferredFarLayout=IntPtr.Zero;}layout=next;}
     }
     // Standard Win32 Edit controls expose password state synchronously through ES_PASSWORD.
@@ -205,21 +208,65 @@ sealed partial class Orbit : Form
         if(!name.Equals("Edit",StringComparison.OrdinalIgnoreCase) && !name.StartsWith("WindowsForms10.EDIT.",StringComparison.OrdinalIgnoreCase))return false;
         isPassword=(Native.GetWindowLong(f,-16)&0x20)!=0;return true;
     }
-    static bool IsPassword(IntPtr f)
+    static bool Due(int now,int last,int interval) { return unchecked((uint)(now-last)) >= (uint)interval; }
+    void InvalidateField()
     {
-        bool nativePassword;if(TryNativeEditPassword(f,out nativePassword))return nativePassword;
+        contextVersion++;
+        fieldState=FieldState.Unknown;
+        lastPasswordCheck=unchecked(Environment.TickCount-500);
+    }
+    static FieldState ReadField(IntPtr f)
+    {
+        bool secret;
+        if(TryNativeEditPassword(f,out secret))return secret?FieldState.Protected:FieldState.Plain;
         var cls=new StringBuilder(256);Native.GetClassName(f,cls,256);
-        if(cls.ToString().IndexOf("edit",StringComparison.OrdinalIgnoreCase)>=0 && (Native.GetWindowLong(f,-16)&0x20)!=0)return true;
-        try {var a=AutomationElement.FocusedElement;return a!=null && a.Current.IsPassword;}catch {return true;}
+        if(cls.ToString().IndexOf("edit",StringComparison.OrdinalIgnoreCase)>=0 && (Native.GetWindowLong(f,-16)&0x20)!=0)return FieldState.Protected;
+        var element=AutomationElement.FocusedElement;
+        if(element==null)return FieldState.Unknown;
+        return element.Current.IsPassword?FieldState.Protected:FieldState.Plain;
+    }
+    static async Task<FieldState> Probe(Func<FieldState> read,int limit)
+    {
+        // A stalled provider must not block the tray thread or create unlimited workers.
+        if(Interlocked.Increment(ref probes)>2){Interlocked.Decrement(ref probes);return FieldState.Unknown;}
+        var task=Task.Run(()=>{
+            try{
+                for(int i=0;i<3;i++){
+                    if(i>0)Thread.Sleep(55);
+                    FieldState result;
+                    try{result=read();}catch{result=FieldState.Unknown;}
+                    if(result!=FieldState.Unknown)return result;
+                }
+                return FieldState.Unknown;
+            }finally{Interlocked.Decrement(ref probes);}
+        });
+        if(await Task.WhenAny(task,Task.Delay(limit))!=task)return FieldState.Unknown;
+        return await task;
+    }
+    static Task<FieldState> Inspect(IntPtr f)
+    {
+        bool secret;
+        if(TryNativeEditPassword(f,out secret))return Task.FromResult(secret?FieldState.Protected:FieldState.Plain);
+        return Probe(()=>ReadField(f),900);
+    }
+    void ApplyField(int version,FieldState result)
+    {
+        if(version!=contextVersion)return;
+        fieldState=result;
+        if(result!=FieldState.Plain)segment.Clear();
     }
     async void CheckPasswordAsync()
     {
         if(passwordChecking || IsDisposed)return;
-        passwordChecking=true;lastPasswordCheck=Environment.TickCount;int version=contextVersion;IntPtr f=focus;
-        try {bool result=await Task.Run(()=>IsPassword(f));if(version==contextVersion){password=result;if(result)Reset();}}catch {password=true;Reset();}finally{passwordChecking=false;}
+        passwordChecking=true;lastPasswordCheck=Environment.TickCount;int version=contextVersion;
+        try {
+            var result=await Inspect(focus);
+            if(!IsDisposed && !busy)ApplyField(version,result);
+        }catch {if(!busy)ApplyField(version,FieldState.Unknown);}
+        finally{passwordChecking=false;}
     }
     IntPtr Mouse(int code,IntPtr w,IntPtr l)
-    {if(code>=0 && (w.ToInt32()==0x201 || w.ToInt32()==0x204 || w.ToInt32()==0x207 || w.ToInt32()==0x20A || w.ToInt32()==0x20B)){if(busy)interrupted=true;else {Reset();password=true;contextVersion++;lastPasswordCheck=0;}}return Native.CallNextHookEx(mh,code,w,l);}
+    {if(code>=0 && (w.ToInt32()==0x201 || w.ToInt32()==0x204 || w.ToInt32()==0x207 || w.ToInt32()==0x20A || w.ToInt32()==0x20B)){if(busy)interrupted=true;else {Reset();InvalidateField();}}return Native.CallNextHookEx(mh,code,w,l);}
     IntPtr Keyboard(int code,IntPtr w,IntPtr l)
     {
         if(code<0)return Native.CallNextHookEx(kh,code,w,l);
@@ -239,9 +286,10 @@ sealed partial class Orbit : Form
                 if(vk==0x10 || vk==0xA0 || vk==0x14) { }
                 else if(vk==0x11 || vk==0x12 || vk==0xA2 || vk==0xA3 || vk==0xA4 || vk==0xA5) { }
                 else if(ctrl || (alt && !(IsFar(window) && ((vk>=0x30 && vk<=0x5A)||vk==0x20))) || Held(0x5B) || Held(0x5C))Reset();
-                else if(password)Reset();
+                else if(vk==9){Reset();InvalidateField();}
+                else if(fieldState!=FieldState.Plain)Reset();
                 else if(vk==8){if(Held(0x10))Reset();else segment.Backspace();}
-                else if(vk==13 || vk==9 || vk==27 || (vk>=0x21 && vk<=0x2F) || (vk>=0x70 && vk<=0x87)){Reset();if(vk==9){password=true;contextVersion++;lastPasswordCheck=0;}}
+                else if(vk==13 || vk==27 || (vk>=0x21 && vk<=0x2F) || (vk>=0x70 && vk<=0x87)){Reset();}
                 else {if(alt && IsFar(window))farFastFind=true;string s=integration && vk==0xE7?new string((char)k.scan,1):Translate(vk,layout,Held(0x10),(Native.GetKeyState(0x14)&1)!=0);if(s.Length>0){segment.Append(s);}}
             }
         }catch {Reset();}
@@ -296,9 +344,24 @@ sealed partial class Orbit : Form
     }
     async Task ConvertSegment()
     {
+        if(busy || paused)return;
+        int version=contextVersion;
         await Task.Delay(60);
-        if(busy || paused)return;RefreshContext();
-        if(password){Notice("В поле пароля исправление отключено.");return;}
+        if(busy || paused || IsDisposed)return;
+        RefreshContext();
+        if(version!=contextVersion)return;
+        version=++contextVersion; // Ignore a slower background check that started before the gesture.
+        // Always ask again, even when the cached state was protected or pending.
+        busy=true;interrupted=false;
+        try {
+            var result=await Inspect(focus);
+            if(IsDisposed || paused || interrupted || !SameContext() || version!=contextVersion){
+                Reset();InvalidateField();return;
+            }
+            ApplyField(version,result);
+            if(result==FieldState.Protected){Notice("В поле пароля исправление отключено.");return;}
+            if(result==FieldState.Unknown){Notice("Не удалось проверить тип поля. Щёлкните в поле, подождите секунду и наберите текст заново.");return;}
+        }finally{busy=false;}
         int lang=(int)(layout.ToInt64()&0xffff);IntPtr target=lang==0x419?english:russian;
         if(lang!=0x419 && (lang&0x3ff)!=9 && (lang&0x3ff)!=0x18){Notice("Поддерживаются русская, английская и румынская раскладки.");return;}
         if(segment.Text.Length==0){busy=true;interrupted=false;try{bool switched=await SwitchInputLayout(target);if(switched)Notice("Раскладка переключена. Нет непрерывного набранного фрагмента для замены.");else Notice("Окно не подтвердило смену раскладки. Переключите её вручную.");}finally{busy=false;}return;}
@@ -306,7 +369,6 @@ sealed partial class Orbit : Form
         busy=true;interrupted=false;
         try {
             if(Held(0x10)||Held(0x11)||Held(0x12)||Held(0x5B)||Held(0x5C)){Notice("Отпустите клавиши Shift, Ctrl и Alt перед исправлением.");return;}
-            IntPtr checkedFocus=focus;if(await Task.Run(()=>IsPassword(checkedFocus)))return;
             if(interrupted || !SameContext())return;
             saved=SaveClipboard();SetClipboardText("OrbitLayout-"+Guid.NewGuid().ToString());owned=Native.GetClipboardSequenceNumber();
             if(!fast){Native.SelectLeft(original.Length);selected=true;await Task.Delay(90);}
@@ -375,6 +437,7 @@ sealed partial class Orbit : Form
     }
 
 }
+
 
 
 

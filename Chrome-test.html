@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'">
+<title>Проверка Orbit Layout</title>
+<style>
+*{box-sizing:border-box}body{margin:6vh auto;padding:0 22px;max-width:790px;background:#f3f6fb;color:#183455;font:18px/1.5 'Segoe UI',sans-serif}
+article{padding:5%;background:white;border-radius:20px;border:1px solid #dce6f2}h1{font-size:28px;margin:0}small{color:#41628a}textarea{display:block;border:2px solid #b4c7df;border-radius:12px;padding:16px;font:24px 'Segoe UI';width:100%;margin:8px 0}textarea:focus{outline:3px solid #84bcff}output{color:#21644f;font-weight:600}code{color:#114f9c;font-size:20px}button{cursor:pointer;padding:9px 15px;border:0;background:#174989;color:white;font:inherit;border-radius:9px;margin-top:18px}
+</style><article><small>ORBIT LAYOUT &nbsp; / &nbsp; 1.5.2-beta.1</small>
+<h1>Проверка в Chrome</h1>
+<p>Запустите Orbit Layout. Выберите английскую раскладку, щёлкните в поле и подождите секунду.</p>
+<p>Наберите <code>ghbdtn</code> вручную, без вставки. Трижды коротко нажмите <b>правый Shift</b>. Когда появится «привет», нажмите английскую клавишу <code>F</code> без Shift.</p>
+<label>Пробное сообщение<textarea rows="3" autocomplete="off" spellcheck="false" placeholder="Здесь можно печатать"></textarea></label>
+<output aria-live="polite">Жду пробное слово</output><br>
+<button type="button">Очистить поле</button>
+<p><small>Страница работает локально. Она только показывает результат, ничего не исправляет, не сохраняет и не отправляет. Не вводите пароли.</small></p></article>
+<script>
+const box=document.querySelector("textarea"),state=document.querySelector("output");
+function check(){state.textContent=box.value==="привета"?"Готово! Текст исправлен, следующая буква русская.":box.value==="привет"?"Слово исправлено. Теперь нажмите F.":box.value==="приветf"?"Текст исправлен, но раскладка осталась английской.":box.value==="ghbdtn"?"Теперь трижды нажмите правый Shift.":"Жду пробное слово";}
+box.oninput=check;
+document.querySelector("button").onclick=()=>{box.value="";box.focus();check();};
+</script></html>

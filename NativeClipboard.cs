@@ -4,9 +4,9 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
-[assembly: System.Reflection.AssemblyVersion("1.5.1.2")]
-[assembly: System.Reflection.AssemblyFileVersion("1.5.1.2")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.5.1-beta.3")]
+[assembly: System.Reflection.AssemblyVersion("1.5.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.5.2.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.5.2-beta.1")]
 
 [assembly: System.Reflection.AssemblyProduct("Orbit Layout")]
 // Eager native clipboard ownership. No IDataObject or OleFlushClipboard.
@@ -62,5 +62,6 @@ static class RawClipboard
     }
     public static string GetText(IntPtr owner){Open(owner);try{var handle=GetClipboardData(13);if(handle==IntPtr.Zero)return "";var data=GlobalLock(handle);if(data==IntPtr.Zero)return "";try{return Marshal.PtrToStringUni(data)??"";}finally{GlobalUnlock(handle);}}finally{CloseClipboard();}}
 }
+
 
 

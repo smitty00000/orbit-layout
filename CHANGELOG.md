@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.2-beta.1 — input field checks
+
+- Recheck the current field on triple Right Shift and retry temporary Windows accessibility failures. Ignore outdated results after focus changes.
+- Distinguish password fields from unknown fields. Both block conversion.
+- Fix polling across Windows tick counter rollover. Include a local Chrome test page in the ZIP.
+
 ## 1.5.1-beta.3 — Radmin
 
 - Add an opt-in Preferences setting for simulated keystrokes, including Radmin. It is off by default.

@@ -1,19 +1,19 @@
-# Orbit Layout v1.5.1-beta.3
+# Orbit Layout v1.5.2-beta.1
 
 ## Русский
 
-Проверено через Radmin. Теперь тройное нажатие правого Shift исправляет раскладку и при удалённой работе.
+По тройному правому Shift программа заново проверяет тип поля. При временном сбое Windows она повторяет запрос. Для паролей и полей, тип которых определить не удалось, исправление отключено. Теперь сообщения об этих двух случаях различаются.
 
-В **Preferences / Настройки** включите **«Разрешить программный ввод (Radmin и другие программы)»** и нажмите **«Применить»**. По умолчанию режим выключен. Windows так же помечает нажатия от других программ, поэтому включайте его только при необходимости.
+Для проверки в Chrome откройте Chrome-test.html из ZIP. Встроенное обновление заменяет только программу. Исходный сбой в Chrome пока не удалось воспроизвести.
 
 ## Română
 
-Am verificat funcția prin Radmin. Acum puteți corecta textul și la distanță apăsând de trei ori tasta Shift din dreapta.
+La trei apăsări ale tastei Shift din dreapta, programul verifică din nou tipul câmpului. Dacă Windows nu răspunde temporar, programul repetă cererea. Corectarea rămâne dezactivată pentru parole și câmpuri neidentificate, cu mesaje distincte.
 
-În **Preferences / Настройки**, bifați **„Разрешить программный ввод (Radmin и другие программы)”** și apăsați **„Применить”**. Opțiunea este dezactivată implicit. Windows marchează la fel și apăsările de taste simulate de alte programe, așa că activați opțiunea doar când aveți nevoie de ea.
+Pentru testare în Chrome, deschideți Chrome-test.html din arhiva ZIP. Actualizarea integrată înlocuiește doar executabilul. Problema inițială din Chrome nu a putut fi reprodusă încă.
 
 ## English
 
-Tested with Radmin. You can now correct text in a remote session by pressing Right Shift three times.
+Triple Right Shift now rechecks the focused field and retries temporary Windows accessibility failures. Password fields and unidentified fields both block correction, with separate messages.
 
-In **Preferences / Настройки**, select **Разрешить программный ввод (Radmin и другие программы)** and click **Применить** (Apply). This option is off by default. Windows also marks keystrokes simulated by other programs this way, so enable it only when needed.
+Open Chrome-test.html from the ZIP to test in Chrome. The built-in updater replaces only the executable. The original Chrome issue has not yet been reproduced.
