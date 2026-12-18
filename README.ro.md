@@ -18,6 +18,14 @@ Eliberați tastele și apăsați scurt **Shift din dreapta de trei ori**, la int
 
 Sunt necesare Windows 10/11 și .NET Framework 4.8. Corectarea textului funcționează offline; verificarea opțională a actualizărilor folosește GitHub. Executabilul beta nu are semnătură digitală.
 
+## Repornire și jurnal
+
+Orbit Layout repornește automat după o închidere neașteptată. În Managerul de activități apar două procese OrbitLayout.exe. Al doilea îl monitorizează pe primul și nu urmărește tastatura. Pentru a le opri pe ambele, alegeți **Выход** din meniul pictogramei.
+
+Pictograma „Я” este inclusă în executabil. **Открыть журнал** afișează pornirile, opririle și erorile. Jurnalul nu conține textul introdus, tastele apăsate sau conținutul clipboardului.
+
+După două încercări, repornirea automată se oprește. Contorul se resetează după 10 minute de funcționare continuă. Nu se repornește în pauză sau după o ieșire normală. Jurnalul local se află în **%LOCALAPPDATA%\Orbit Layout\OrbitLayout.log**.
+
 ## Radmin
 
 Am verificat funcția prin Radmin. Acum puteți corecta textul și la distanță apăsând de trei ori tasta Shift din dreapta.

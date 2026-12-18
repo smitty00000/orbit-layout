@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.3-beta.1 — recovery and diagnostics
+
+- Add a second process to restart the tray utility after unexpected exits, with a two-retry limit. Pause, normal exit and planned updates suppress recovery.
+- Add a local diagnostic log with one rotated backup at 256 KiB. Open it from the tray menu.
+- Embed the tray icon in the executable at eight sizes and include the ICO in the Windows ZIP.
+
 ## 1.5.2-beta.1 — input field checks
 
 - Recheck the current field on triple Right Shift and retry temporary Windows accessibility failures. Ignore outdated results after focus changes.

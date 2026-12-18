@@ -18,6 +18,14 @@ Type normally. If the layout is wrong, release the keys and tap **Right Shift th
 
 Windows 10/11 and .NET Framework 4.8 are required. Layout correction works offline; optional update checks use GitHub. The beta executable is not digitally signed.
 
+## Recovery and diagnostics
+
+Orbit Layout now restarts after an unexpected exit. Task Manager shows two OrbitLayout.exe processes. The second monitors the first and does not handle keyboard input. Choose **Выход** (Exit) in the tray menu to stop both.
+
+The EXE includes the “Я” icon. **Открыть журнал** (Open log) shows starts, exits and errors. Typed text, keystrokes and clipboard contents are excluded.
+
+Recovery stops after two attempts. The counter resets after 10 minutes of continuous operation. No restart occurs while paused or after a normal exit. The local log is stored in **%LOCALAPPDATA%\Orbit Layout\OrbitLayout.log**.
+
 ## Radmin
 
 Tested with Radmin. You can now correct text in a remote session by pressing Right Shift three times.

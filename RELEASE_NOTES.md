@@ -1,19 +1,19 @@
-# Orbit Layout v1.5.2-beta.1
+# Orbit Layout v1.5.3-beta.1
 
 ## Русский
 
-По тройному правому Shift программа заново проверяет тип поля. При временном сбое Windows она повторяет запрос. Для паролей и полей, тип которых определить не удалось, исправление отключено. Теперь сообщения об этих двух случаях различаются.
+Orbit Layout теперь перезапускается после неожиданного завершения. В диспетчере задач будут два процесса OrbitLayout.exe. Второй следит за первым и не обрабатывает клавиатуру. Чтобы остановить оба, выберите **Выход** в трее.
 
-Для проверки в Chrome откройте Chrome-test.html из ZIP. Встроенное обновление заменяет только программу. Исходный сбой в Chrome пока не удалось воспроизвести.
+Значок «Я» встроен в EXE. Пункт **Открыть журнал** показывает события запуска, завершения и ошибки. Текст, нажатия и содержимое буфера не записываются.
 
 ## Română
 
-La trei apăsări ale tastei Shift din dreapta, programul verifică din nou tipul câmpului. Dacă Windows nu răspunde temporar, programul repetă cererea. Corectarea rămâne dezactivată pentru parole și câmpuri neidentificate, cu mesaje distincte.
+Orbit Layout repornește automat după o închidere neașteptată. În Managerul de activități apar două procese OrbitLayout.exe. Al doilea îl monitorizează pe primul și nu urmărește tastatura. Pentru a le opri pe ambele, alegeți **Выход** din meniul pictogramei.
 
-Pentru testare în Chrome, deschideți Chrome-test.html din arhiva ZIP. Actualizarea integrată înlocuiește doar executabilul. Problema inițială din Chrome nu a putut fi reprodusă încă.
+Pictograma „Я” este inclusă în executabil. **Открыть журнал** afișează pornirile, opririle și erorile. Jurnalul nu conține textul introdus, tastele apăsate sau conținutul clipboardului.
 
 ## English
 
-Triple Right Shift now rechecks the focused field and retries temporary Windows accessibility failures. Password fields and unidentified fields both block correction, with separate messages.
+Orbit Layout now restarts after an unexpected exit. Task Manager shows two OrbitLayout.exe processes. The second monitors the first and does not handle keyboard input. Choose **Выход** (Exit) in the tray menu to stop both.
 
-Open Chrome-test.html from the ZIP to test in Chrome. The built-in updater replaces only the executable. The original Chrome issue has not yet been reproduced.
+The EXE includes the “Я” icon. **Открыть журнал** (Open log) shows starts, exits and errors. Typed text, keystrokes and clipboard contents are excluded.

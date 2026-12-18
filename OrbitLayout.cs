@@ -127,17 +127,25 @@ sealed partial class Orbit : Form
     public string LastNotice="";
     public int Conversions;
     public string LastReset="";
+    static Recovery recovery;
+    string quitReason;
+    void Quit(string reason){quitReason=reason;Close();}
+    protected override void OnFormClosing(FormClosingEventArgs e){
+        base.OnFormClosing(e);
+        if(!e.Cancel && recovery!=null)recovery.Stop(quitReason??e.CloseReason.ToString());
+    }
     public Orbit(bool test)
     {
         integration=test; ShowInTaskbar=false; FormBorderStyle=FormBorderStyle.FixedToolWindow; Opacity=0; Width=0;Height=0;if(test)return;
         remoteInput=RemoteEnabled;
         var menu=new ContextMenuStrip();
-        var pause=new ToolStripMenuItem("Приостановить"); pause.CheckOnClick=true; pause.CheckedChanged+=(s,e)=>{paused=pause.Checked;Reset(); tray.Text=paused?"Orbit Layout — пауза":"Orbit Layout — правый Shift × 3";}; menu.Items.Add(pause);
+        var pause=new ToolStripMenuItem("Приостановить"); pause.CheckOnClick=true; pause.CheckedChanged+=(s,e)=>{paused=pause.Checked;if(recovery!=null)recovery.MarkPaused(paused);Reset(); tray.Text=paused?"Orbit Layout — пауза":"Orbit Layout — правый Shift × 3";}; menu.Items.Add(pause);
         menu.Items.Add("Preferences / Настройки…",null,(s,e)=>Preferences());
         menu.Items.Add("Обновления…",null,(s,e)=>ShowUpdates());
         if(!Elevated())menu.Items.Add("Перезапустить от администратора…",null,(s,e)=>RestartElevated());
         menu.Items.Add("Как пользоваться",null,(s,e)=> MessageBox.Show("Три коротких нажатия правого Shift: русский ↔ английский; румынский → русский.\n\nИсправляется непрерывный фрагмент, набранный после последнего перехода в поле. Пробелы и знаки препинания входят в него. После исправления можно продолжать печатать и исправить фрагмент ещё раз.\n\nЩелчок, навигация, Enter, сочетания Ctrl/Alt, вставка и смена поля сбрасывают фрагмент. Обычный Backspace учитывается. Уже существующий текст не захватывается.\n\nБуфер обмена временно используется и восстанавливается. Перед заменой программа проверяет выделенный текст. Защищённые поля пропускаются, если Windows сообщает, что это пароль.\n\nВыход полностью прекращает наблюдение за клавиатурой. Набранный текст не записывается на диск и не передаётся в сеть. Проверка обновлений обращается к GitHub только с вашего разрешения.","Orbit Layout"));
-        menu.Items.Add("Выход",null,(s,e)=>Close());tray.ContextMenuStrip=menu;tray.Icon=MakeIcon();tray.Text="Orbit Layout — правый Shift × 3";tray.Visible=!test;
+        menu.Items.Add("Открыть журнал",null,(s,e)=>HealthLog.Open());
+        menu.Items.Add("Выход",null,(s,e)=>Quit("Выход из трея"));tray.ContextMenuStrip=menu;Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);tray.Icon=Icon;tray.Text="Orbit Layout — правый Shift × 3";tray.Visible=!test;
         keyboard=Keyboard;mouse=Mouse;
         kh=Native.SetWindowsHookEx(13,keyboard,Native.GetModuleHandle(null),0);mh=Native.SetWindowsHookEx(14,mouse,Native.GetModuleHandle(null),0);
         if(kh==IntPtr.Zero || mh==IntPtr.Zero)throw new InvalidOperationException("Не удалось включить обработку клавиатуры и мыши.");
@@ -145,10 +153,8 @@ sealed partial class Orbit : Form
         Shown+=(s,e)=>Hide();
         if(!test)tray.ShowBalloonTip(3500,"Orbit Layout работает","Для исправления нажмите правый Shift три раза. Меню — правой кнопкой по значку.",ToolTipIcon.Info);
     }
-    static Icon MakeIcon() { using(var b=new Bitmap(32,32))using(var g=Graphics.FromImage(b)){g.Clear(Color.FromArgb(35,83,153));using(var f=new Font("Segoe UI",15,FontStyle.Bold))g.DrawString("Я",f,Brushes.White,3,2); using(var raw=Icon.FromHandle(b.GetHicon())){var result=(Icon)raw.Clone();DestroyIcon(raw.Handle);return result;}} }
-    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
     static bool Elevated(){using(var identity=System.Security.Principal.WindowsIdentity.GetCurrent())return new System.Security.Principal.WindowsPrincipal(identity).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);}
-    void RestartElevated(){try{Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--wait-for-exit "+Process.GetCurrentProcess().Id){UseShellExecute=true,Verb="runas"});Close();}catch(System.ComponentModel.Win32Exception ex){if(ex.NativeErrorCode!=1223)MessageBox.Show(ex.Message,"Orbit Layout");}}
+    void RestartElevated(){try{Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--wait-for-exit "+Process.GetCurrentProcess().Id){UseShellExecute=true,Verb="runas"});Quit("Перезапуск от администратора");}catch(System.ComponentModel.Win32Exception ex){if(ex.NativeErrorCode!=1223)MessageBox.Show(ex.Message,"Orbit Layout");}}
     static bool IsFar(IntPtr w){var title=new StringBuilder(1024);Native.GetWindowText(w,title,title.Capacity);return Regex.IsMatch(title.ToString(),@"\bFar(?:\s+(?:Manager|\d)|-Test\b)",RegexOptions.IgnoreCase);}
     void Preferences()
     {
@@ -279,7 +285,7 @@ sealed partial class Orbit : Form
             RefreshContext();
             if(vk==0xA1){
                 if(down){if(!rightShiftHeld){rightShiftHeld=true;shiftDown=Environment.TickCount & 0x7fffffff;shiftUsed=false;}}
-                else {rightShiftHeld=false;long now=Environment.TickCount & 0x7fffffff;if(!shiftUsed && now-shiftDown<450){taps=now-lastTap<=550?taps+1:1;lastTap=now;if(taps==3){taps=0;BeginInvoke(new Action(async ()=>await ConvertSegment()));}}else taps=0;}
+                else {rightShiftHeld=false;long now=Environment.TickCount & 0x7fffffff;if(!shiftUsed && now-shiftDown<450){taps=now-lastTap<=550?taps+1:1;lastTap=now;if(taps==3){taps=0;BeginInvoke(new Action(async ()=>await RunCorrection()));}}else taps=0;}
             } else if(down) {
                 shiftUsed=true;taps=0;
                 bool ctrl=Held(0x11),alt=Held(0x12);
@@ -342,6 +348,17 @@ sealed partial class Orbit : Form
         }
         return false;
     }
+    async Task RunCorrection()
+    {
+        if(busy || paused || IsDisposed)return;
+        try {
+            if(recovery!=null)recovery.MarkConversion(true);
+            await ConvertSegment();
+        }catch(Exception ex){
+            HealthLog.Error("Ошибка исправления",ex);
+            busy=false;Reset();InvalidateField();
+        }finally{if(recovery!=null)recovery.MarkConversion(false);}
+    }
     async Task ConvertSegment()
     {
         if(busy || paused)return;
@@ -395,7 +412,7 @@ sealed partial class Orbit : Form
             else if(switched){layout=target;segment.Text=replacement;}
             else {Reset();Notice("Текст исправлен, но окно не подтвердило смену раскладки. Переключите её вручную.");}
             Conversions++;
-        }catch(Exception ex){LastError=ex.Message;Notice("Замена не выполнена: "+ex.Message);Reset();}
+        }catch(Exception ex){HealthLog.Error("Замена",ex);LastError=ex.Message;Notice("Замена не выполнена: "+ex.Message);Reset();}
         finally {
             try{if(selected && !interrupted && SameContext()){if(far)Native.SelectFar(original.Length,true,farAlt);else Native.Tap(0x27);}}catch(Exception ex){LastError=ex.Message;Reset();}
             if(farCut && !pasted){if(Native.GetClipboardSequenceNumber()==owned){try{SetClipboardText(recovery);}catch{}}if(saved!=null)saved.Dispose();saved=null;Reset();Notice("Ошибка при отправке замены. Исходный фрагмент оставлен в буфере обмена для восстановления через Shift+Insert.");}
@@ -409,15 +426,40 @@ sealed partial class Orbit : Form
     protected override void Dispose(bool disposing){if(kh!=IntPtr.Zero){Native.UnhookWindowsHookEx(kh);kh=IntPtr.Zero;}if(mh!=IntPtr.Zero){Native.UnhookWindowsHookEx(mh);mh=IntPtr.Zero;}if(disposing){StopUpdates();poll.Dispose();tray.Visible=false;tray.Dispose();}base.Dispose(disposing);}
     [STAThread] static void Main(string[] args)
     {
+        if(args.Length>0 && args[0]=="--watch"){Recovery.Watch(args);return;}
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
         if(args.Length>0 && args[0]=="--apply-update"){UpdateService.Apply(args);return;}
         if((args.Length==2 || args.Length==3) && args[0]=="--configure-startup") {try{if(args.Length==3 && args[2]!=StartupConfig.Sid)throw new InvalidOperationException("Подтвердите повышение прав для той же учётной записи Windows.");StartupConfig.Apply(args[1],Application.ExecutablePath);Environment.ExitCode=0;}catch(Exception ex){MessageBox.Show(ex.Message,"Orbit Layout — автозагрузка");Environment.ExitCode=1;}return;}
         if(args.Length==2 && args[0]=="--wait-for-exit"){int pid;if(int.TryParse(args[1],out pid)){try{Process.GetProcessById(pid).WaitForExit(7000);}catch(ArgumentException){}}}
         bool test=args.Length==1 && args[0]=="--self-test";
         using(var singleton=new Mutex(false,test?"Local\\OrbitLayout-PublicSelfTest":"Local\\OrbitLayout-1")) {
-            if(!singleton.WaitOne(0,false)){if(!test)MessageBox.Show("Orbit Layout уже работает. Значок находится в трее.");Environment.ExitCode=1;return;}
-            try {using(var app=new Orbit(test)){if(test)SelfTest(app);else {if(args.Length==2 && args[0]=="--updated")app.Shown+=(s,e)=>UpdateService.Acknowledge(args[1]);Application.Run(app);}}}
-            catch(Exception ex){if(test){Console.Error.WriteLine(ex);Environment.ExitCode=1;}else MessageBox.Show(ex.Message,"Orbit Layout");}
+            int attempts=0;
+            bool restored=args.Length==2 && args[0]=="--recovered" && int.TryParse(args[1],out attempts);
+            if(!restored || attempts<0 || attempts>2)attempts=0;
+            bool owner;
+            try{owner=singleton.WaitOne(0,false);}catch(AbandonedMutexException){owner=true;}
+            if(!owner){if(!test && !restored)MessageBox.Show("Orbit Layout уже работает. Значок находится в трее.");Environment.ExitCode=1;return;}
+            try {
+                if(test){using(var testApp=new Orbit(true))SelfTest(testApp);return;}
+                HealthLog.Write(restored?"Запуск после сбоя":"Запуск");
+                AppDomain.CurrentDomain.UnhandledException+=(s,e)=>{var ex=e.ExceptionObject as Exception;if(ex!=null)HealthLog.Error("Авария",ex);};
+                Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+                using(recovery=new Recovery()){
+                    bool armed=recovery.Start(attempts);
+                    using(var app=new Orbit(false)){
+                        if(args.Length==2 && args[0]=="--updated")app.Shown+=(s,e)=>UpdateService.Acknowledge(args[1]);
+                        if(!armed)app.Shown+=(s,e)=>app.Notice("Автовосстановление недоступно. Проверьте журнал.");
+                        if(restored && armed)app.Shown+=(s,e)=>app.Notice("Программа восстановлена после сбоя. Подробности в журнале.");
+                        HealthLog.Write("Готово");
+                        Application.Run(app);
+                    }
+                }
+            }
+            catch(Exception ex){
+                Environment.ExitCode=1;
+                if(test)Console.Error.WriteLine(ex);
+                else {HealthLog.Error("Завершение с ошибкой",ex);if(recovery==null || !recovery.Armed)MessageBox.Show(ex.Message,"Orbit Layout");}
+            }
             finally{singleton.ReleaseMutex();}
         }
     }

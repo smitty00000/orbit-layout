@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -206,7 +206,7 @@ sealed partial class Orbit
                 if(availableUpdate==null || !UpdateSettings.Enabled || checkingUpdate || installingUpdate)return;
                 installingUpdate=true;bool wasPaused=paused;paused=true;Reset();check.Enabled=false;install.Enabled=false;close.Enabled=false;dialog.ControlBox=false;status.Text="Загружаю и проверяю обновление…\nЕсли файрвол запросил доступ — разрешите его.\nОжидание соединения и повторные попытки — до 30 секунд.";
                 try{var info=availableUpdate;string folder=await Task.Run(()=>UpdateService.Stage(info,CancellationToken.None));
-                    var helper=Process.Start(new ProcessStartInfo(Path.Combine(folder,"OrbitLayout.Update.exe"),"--apply-update "+Process.GetCurrentProcess().Id+" "+info.Version.Tag){UseShellExecute=false,WorkingDirectory=folder,CreateNoWindow=true});if(helper==null)throw new InvalidOperationException("Не удалось запустить установку.");dialog.Close();Close();
+                    var helper=Process.Start(new ProcessStartInfo(Path.Combine(folder,"OrbitLayout.Update.exe"),"--apply-update "+Process.GetCurrentProcess().Id+" "+info.Version.Tag){UseShellExecute=false,WorkingDirectory=folder,CreateNoWindow=true});if(helper==null)throw new InvalidOperationException("Не удалось запустить установку.");dialog.Close();Quit("Обновление");
                 }catch(UnauthorizedAccessException){updateStatus="Нет права записи в папку программы. Перезапустите Orbit Layout от администратора через меню трея и повторите обновление.";}
                 catch(Exception ex){updateStatus="Обновление не установлено: "+ex.Message;}
                 finally{installingUpdate=false;paused=wasPaused;if(!dialog.IsDisposed){close.Enabled=true;dialog.ControlBox=true;refresh();}}

@@ -15,6 +15,8 @@ $arguments = @(
     ('/reference:' + (Join-Path $framework 'WPF\UIAutomationTypes.dll')),
     (Join-Path $PSScriptRoot 'OrbitLayout.cs'),
     (Join-Path $PSScriptRoot 'NativeClipboard.cs'),
+    ('/win32icon:' + (Join-Path $PSScriptRoot 'OrbitLayout.ico')),
+    (Join-Path $PSScriptRoot 'Recovery.cs'),
     (Join-Path $PSScriptRoot 'Updates.cs')
 )
 & $compiler @arguments
