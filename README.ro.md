@@ -26,6 +26,12 @@ Pictograma „Я” este inclusă în executabil. **Открыть журнал*
 
 După două încercări, repornirea automată se oprește. Contorul se resetează după 10 minute de funcționare continuă. Nu se repornește în pauză sau după o ieșire normală. Jurnalul local se află în **%LOCALAPPDATA%\Orbit Layout\OrbitLayout.log**.
 
+## ЯR · 1.5.4 beta
+
+Noua pictogramă „ЯR” a fost creată de Oleg. Orbit Layout reînnoiește periodic conexiunea la tastatură și mouse în pauzele de tastare. Dacă trei apăsări pe Shift dreapta nu au efect, selectați **Восстановить обработку клавиш** din meniul pictogramei și tastați din nou cuvântul.
+
+În Chrome prin Radmin, corectarea a funcționat după pornirea directă ca administrator. Cauza problemei la pornirea prin Task Scheduler rămâne necunoscută.
+
 ## Radmin
 
 Am verificat funcția prin Radmin. Acum puteți corecta textul și la distanță apăsând de trei ori tasta Shift din dreapta.

@@ -26,6 +26,12 @@ The EXE includes the “Я” icon. **Открыть журнал** (Open log) s
 
 Recovery stops after two attempts. The counter resets after 10 minutes of continuous operation. No restart occurs while paused or after a normal exit. The local log is stored in **%LOCALAPPDATA%\Orbit Layout\OrbitLayout.log**.
 
+## ЯR · 1.5.4 beta
+
+Oleg designed the new “ЯR” icon. Orbit Layout periodically reconnects its input handlers during typing breaks. If tapping Right Shift three times has no effect, choose **Восстановить обработку клавиш** (Reconnect input) in the tray menu and retype the word.
+
+Correction worked in Chrome over Radmin after launching directly as administrator. The cause of the issue observed with Task Scheduler is still unknown.
+
 ## Radmin
 
 Tested with Radmin. You can now correct text in a remote session by pressing Right Shift three times.

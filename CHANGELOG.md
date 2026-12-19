@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.4-beta.1 — input recovery and new icon
+
+- Renew keyboard and mouse hooks during typing breaks and after interface stalls. Add a manual reconnect command to the tray menu.
+- Include Oleg’s mirrored ЯR icon at eight sizes. The built-in updater replaces only the EXE. Shortcuts pointing to a separate ICO may still show the old icon.
+- The issue observed after a scheduled launch remains under investigation.
+
 ## 1.5.3-beta.1 — recovery and diagnostics
 
 - Add a second process to restart the tray utility after unexpected exits, with a two-retry limit. Pause, normal exit and planned updates suppress recovery.

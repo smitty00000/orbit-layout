@@ -21,8 +21,8 @@ static class Native
     [StructLayout(LayoutKind.Explicit)] public struct UNION { [FieldOffset(0)] public KI key; [FieldOffset(0)] public MI mouse; }
     [StructLayout(LayoutKind.Sequential)] public struct KI { public ushort vk, scan; public uint flags, time; public UIntPtr extra; }
     [StructLayout(LayoutKind.Sequential)] public struct MI { public int x,y; public uint data,flags,time; public UIntPtr extra; }
-    [DllImport("user32.dll")] public static extern IntPtr SetWindowsHookEx(int id, Hook hook, IntPtr module, uint thread);
-    [DllImport("user32.dll")] public static extern bool UnhookWindowsHookEx(IntPtr h);
+    [DllImport("user32.dll",SetLastError=true)] public static extern IntPtr SetWindowsHookEx(int id, Hook hook, IntPtr module, uint thread);
+    [DllImport("user32.dll",SetLastError=true)] public static extern bool UnhookWindowsHookEx(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr CallNextHookEx(IntPtr h,int c,IntPtr w,IntPtr l);
     [DllImport("kernel32.dll", CharSet=CharSet.Auto)] public static extern IntPtr GetModuleHandle(string s);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -144,14 +144,60 @@ sealed partial class Orbit : Form
         menu.Items.Add("Обновления…",null,(s,e)=>ShowUpdates());
         if(!Elevated())menu.Items.Add("Перезапустить от администратора…",null,(s,e)=>RestartElevated());
         menu.Items.Add("Как пользоваться",null,(s,e)=> MessageBox.Show("Три коротких нажатия правого Shift: русский ↔ английский; румынский → русский.\n\nИсправляется непрерывный фрагмент, набранный после последнего перехода в поле. Пробелы и знаки препинания входят в него. После исправления можно продолжать печатать и исправить фрагмент ещё раз.\n\nЩелчок, навигация, Enter, сочетания Ctrl/Alt, вставка и смена поля сбрасывают фрагмент. Обычный Backspace учитывается. Уже существующий текст не захватывается.\n\nБуфер обмена временно используется и восстанавливается. Перед заменой программа проверяет выделенный текст. Защищённые поля пропускаются, если Windows сообщает, что это пароль.\n\nВыход полностью прекращает наблюдение за клавиатурой. Набранный текст не записывается на диск и не передаётся в сеть. Проверка обновлений обращается к GitHub только с вашего разрешения.","Orbit Layout"));
+        menu.Items.Add("Восстановить обработку клавиш",null,(s,e)=>{
+            if(busy || installingUpdate){Notice("Дождитесь завершения текущей операции.");return;}
+            if(RenewInput(true))Notice(paused?"Обработка восстановлена. Снимите паузу в меню.":"Обработка восстановлена. Наберите пробное слово заново.");
+            else Notice("Не удалось восстановить обработку. Подробности в журнале.");
+        });
         menu.Items.Add("Открыть журнал",null,(s,e)=>HealthLog.Open());
         menu.Items.Add("Выход",null,(s,e)=>Quit("Выход из трея"));tray.ContextMenuStrip=menu;Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);tray.Icon=Icon;tray.Text="Orbit Layout — правый Shift × 3";tray.Visible=!test;
         keyboard=Keyboard;mouse=Mouse;
-        kh=Native.SetWindowsHookEx(13,keyboard,Native.GetModuleHandle(null),0);mh=Native.SetWindowsHookEx(14,mouse,Native.GetModuleHandle(null),0);
-        if(kh==IntPtr.Zero || mh==IntPtr.Zero)throw new InvalidOperationException("Не удалось включить обработку клавиатуры и мыши.");
-        poll.Interval=100;poll.Tick+=(s,e)=> {if(!busy){RefreshContext();if(Due(Environment.TickCount,lastPasswordCheck,fieldState==FieldState.Unknown?100:400))CheckPasswordAsync();}};poll.Start();StartUpdates();
+        if(!RenewInput(false))throw new InvalidOperationException("Не удалось включить обработку клавиатуры и мыши.");
+        poll.Interval=100;
+        poll.Tick+=(s,e)=>{
+            MonitorInput(Environment.TickCount);
+            if(!busy){RefreshContext();if(Due(Environment.TickCount,lastPasswordCheck,fieldState==FieldState.Unknown?100:400))CheckPasswordAsync();}
+        };
+        poll.Start();StartUpdates();
         Shown+=(s,e)=>Hide();
         if(!test)tray.ShowBalloonTip(3500,"Orbit Layout работает","Для исправления нажмите правый Shift три раза. Меню — правой кнопкой по значку.",ToolTipIcon.Info);
+    }
+    int lastRenew,lastPoll,lastKeyEvent;
+    bool pendingRenew;
+    void MonitorInput(int now)
+    {
+        if(Due(now,lastPoll,1100))pendingRenew=true;
+        lastPoll=now;
+        if(busy || paused || installingUpdate || IsDisposed)return;
+        // An invalidated hook cannot report its own failure. Renew quiet bindings
+        // periodically and after UI stalls, never halfway through a correction.
+        if(!pendingRenew && !Due(now,lastRenew,30000))return;
+        if(!Due(now,lastKeyEvent,1400) || !Due(now,lastRenew,2000))return;
+        RenewInput(false);
+    }
+    bool RenewInput(bool manual)
+    {
+        lastRenew=lastPoll=Environment.TickCount;pendingRenew=false;
+        IntPtr module=Native.GetModuleHandle(null);
+        IntPtr newKeyboard=Native.SetWindowsHookEx(13,keyboard,module,0);
+        if(newKeyboard==IntPtr.Zero){
+            HealthLog.Write("Ошибка подключения клавиатуры "+Marshal.GetLastWin32Error());return false;
+        }
+        IntPtr newMouse=Native.SetWindowsHookEx(14,mouse,module,0);
+        if(newMouse==IntPtr.Zero){
+            int error=Marshal.GetLastWin32Error();Native.UnhookWindowsHookEx(newKeyboard);
+            HealthLog.Write("Ошибка подключения мыши "+error);return false;
+        }
+        IntPtr oldKeyboard=kh,oldMouse=mh;
+        kh=newKeyboard;mh=newMouse;
+        int ke=0,me=0;
+        if(oldKeyboard!=IntPtr.Zero && !Native.UnhookWindowsHookEx(oldKeyboard))ke=Marshal.GetLastWin32Error();
+        if(oldMouse!=IntPtr.Zero && !Native.UnhookWindowsHookEx(oldMouse))me=Marshal.GetLastWin32Error();
+        if(manual || ke!=0 || me!=0){
+            Reset();InvalidateField();rightShiftHeld=false;shiftUsed=false;
+            HealthLog.Write((manual?"Ручное":"Автоматическое")+" переподключение ввода. Клавиатура="+ke+" мышь="+me);
+        }
+        return true;
     }
     static bool Elevated(){using(var identity=System.Security.Principal.WindowsIdentity.GetCurrent())return new System.Security.Principal.WindowsPrincipal(identity).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);}
     void RestartElevated(){try{Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--wait-for-exit "+Process.GetCurrentProcess().Id){UseShellExecute=true,Verb="runas"});Quit("Перезапуск от администратора");}catch(System.ComponentModel.Win32Exception ex){if(ex.NativeErrorCode!=1223)MessageBox.Show(ex.Message,"Orbit Layout");}}
@@ -276,6 +322,7 @@ sealed partial class Orbit : Form
     IntPtr Keyboard(int code,IntPtr w,IntPtr l)
     {
         if(code<0)return Native.CallNextHookEx(kh,code,w,l);
+        lastKeyEvent=Environment.TickCount;
         var k=(Native.Key)Marshal.PtrToStructure(l,typeof(Native.Key));
         if(IgnoreInput(k,integration || remoteInput,busy))return Native.CallNextHookEx(kh,code,w,l);
         bool down=w.ToInt32()==0x100 || w.ToInt32()==0x104;int vk=(int)k.vk;
