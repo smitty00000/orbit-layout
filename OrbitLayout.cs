@@ -15,6 +15,9 @@ using Microsoft.Win32;
 static class Native
 {
     public delegate IntPtr Hook(int code, IntPtr w, IntPtr l);
+    public delegate void FocusEvent(IntPtr hook,uint kind,IntPtr hwnd,int obj,int child,uint thread,uint time);
+    [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint first,uint last,IntPtr module,FocusEvent callback,uint process,uint thread,uint flags);
+    [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
     [StructLayout(LayoutKind.Sequential)] public struct Key { public uint vk, scan, flags, time; public UIntPtr extra; }
     [StructLayout(LayoutKind.Sequential)] public struct Gui { public int size; public uint flags; public IntPtr active, focus, capture, menu, move, caret; public int left, top, right, bottom; }
     [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public UNION u; }
@@ -38,7 +41,6 @@ static class Native
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int ToUnicodeEx(uint vk,uint scan,byte[] state,StringBuilder b,int size,uint flags,IntPtr layout);
     [DllImport("user32.dll")] public static extern uint SendInput(uint n,INPUT[] items,int size);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w,uint msg,IntPtr a,IntPtr b);
-    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll", CharSet=CharSet.Auto)] public static extern int GetClassName(IntPtr w,StringBuilder s,int n);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr w,StringBuilder s,int n);
     [DllImport("user32.dll", EntryPoint="GetWindowLongW")] public static extern int GetWindowLong(IntPtr w,int index);
@@ -47,10 +49,8 @@ static class Native
     public static void Add(List<INPUT> a,int vk,bool up) { bool extended=(vk>=0x21 && vk<=0x28)||vk==0x2D||vk==0x2E||vk==0xA3||vk==0xA5; a.Add(new INPUT { type=1,u=new UNION { key=new KI { vk=(ushort)vk, flags=(uint)((up?2:0)|(extended?1:0)),extra=Marker } } }); }
     public static void Chord(int modifier,int key) { var a=new List<INPUT>(); Add(a,modifier,false); Add(a,key,false); Add(a,key,true); Add(a,modifier,true); Send(a); }
     public static void SelectLeft(int count) { var a=new List<INPUT>(); Add(a,0x10,false); for(int i=0;i<count;i++){Add(a,0x25,false);Add(a,0x25,true);} Add(a,0x10,true); Send(a); }
-    public static void SelectFar(int count,bool right,bool alt) { var a=new List<INPUT>();if(alt)Add(a,0x12,false);Add(a,0x10,false);for(int i=0;i<count;i++){Add(a,right?0x27:0x25,false);Add(a,right?0x27:0x25,true);}Add(a,0x10,true);if(alt)Add(a,0x12,true);Send(a); }
-    public static void ReplaceFar(int count,bool alt,bool fast){var a=new List<INPUT>();if(!fast){if(alt)Add(a,0x12,false);Add(a,0x10,false);for(int i=0;i<count;i++){Add(a,0x27,false);Add(a,0x27,true);}Add(a,0x10,true);if(alt)Add(a,0x12,true);}for(int i=0;i<count;i++){Add(a,8,false);Add(a,8,true);}Add(a,0x10,false);Add(a,0x2D,false);Add(a,0x2D,true);Add(a,0x10,true);Send(a);}
     public static void Tap(int key) { var a=new List<INPUT>(); Add(a,key,false);Add(a,key,true);Send(a); }
-    public static void TypeUnicode(string text){var a=new List<INPUT>();foreach(char c in text)for(int i=0;i<2;i++)a.Add(new INPUT{type=1,u=new UNION{key=new KI{scan=c,flags=(uint)(4|(i==1?2:0)),extra=Marker}}});Send(a);}
+    public static void TypeUnicode(string text,int erase=0){var a=new List<INPUT>();for(int i=0;i<erase;i++){Add(a,8,false);Add(a,8,true);}foreach(char c in text)for(int i=0;i<2;i++)a.Add(new INPUT{type=1,u=new UNION{key=new KI{scan=c,flags=(uint)(4|(i==1?2:0)),extra=Marker}}});Send(a);}
 }
 
 sealed class Segment
@@ -99,7 +99,7 @@ sealed partial class Orbit : Form
 {
     readonly NotifyIcon tray = new NotifyIcon();
     readonly Segment segment = new Segment();
-    readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer();
+    readonly System.Windows.Forms.Timer fieldTimer = new System.Windows.Forms.Timer();
     readonly Dictionary<long,Dictionary<char,char>> maps = new Dictionary<long,Dictionary<char,char>>();
     Native.Hook keyboard,mouse;
     IntPtr kh,mh,window,focus,layout,preferredFarLayout;
@@ -120,8 +120,12 @@ sealed partial class Orbit : Form
     }
     int contextVersion;
     int lastPasswordCheck;
+    bool fieldPending, retryField, inputEventsStarted;
+    Native.FocusEvent focusCallback;
+    IntPtr focusHook,foregroundHook;
+    readonly System.Windows.Forms.Timer renewTimer=new System.Windows.Forms.Timer();
     int taps; long lastTap,shiftDown;
-    bool shiftUsed,rightShiftHeld,farFastFind;
+    bool shiftUsed,rightShiftHeld;
     readonly bool integration;
     public string LastError="";
     public string LastNotice="";
@@ -139,11 +143,11 @@ sealed partial class Orbit : Form
         integration=test; ShowInTaskbar=false; FormBorderStyle=FormBorderStyle.FixedToolWindow; Opacity=0; Width=0;Height=0;if(test)return;
         remoteInput=RemoteEnabled;
         var menu=new ContextMenuStrip();
-        var pause=new ToolStripMenuItem("Приостановить"); pause.CheckOnClick=true; pause.CheckedChanged+=(s,e)=>{paused=pause.Checked;if(recovery!=null)recovery.MarkPaused(paused);Reset(); tray.Text=paused?"Orbit Layout — пауза":"Orbit Layout — правый Shift × 3";}; menu.Items.Add(pause);
+        var pause=new ToolStripMenuItem("Приостановить"); pause.CheckOnClick=true; pause.CheckedChanged+=(s,e)=>{SetPaused(pause.Checked);}; menu.Items.Add(pause);
         menu.Items.Add("Preferences / Настройки…",null,(s,e)=>Preferences());
         menu.Items.Add("Обновления…",null,(s,e)=>ShowUpdates());
         if(!Elevated())menu.Items.Add("Перезапустить от администратора…",null,(s,e)=>RestartElevated());
-        menu.Items.Add("Как пользоваться",null,(s,e)=> MessageBox.Show("Три коротких нажатия правого Shift: русский ↔ английский; румынский → русский.\n\nИсправляется непрерывный фрагмент, набранный после последнего перехода в поле. Пробелы и знаки препинания входят в него. После исправления можно продолжать печатать и исправить фрагмент ещё раз.\n\nЩелчок, навигация, Enter, сочетания Ctrl/Alt, вставка и смена поля сбрасывают фрагмент. Обычный Backspace учитывается. Уже существующий текст не захватывается.\n\nБуфер обмена временно используется и восстанавливается. Перед заменой программа проверяет выделенный текст. Защищённые поля пропускаются, если Windows сообщает, что это пароль.\n\nВыход полностью прекращает наблюдение за клавиатурой. Набранный текст не записывается на диск и не передаётся в сеть. Проверка обновлений обращается к GitHub только с вашего разрешения.","Orbit Layout"));
+        menu.Items.Add("Как пользоваться",null,(s,e)=> MessageBox.Show("Три коротких нажатия правого Shift: русский ↔ английский; румынский → русский.\n\nИсправляется непрерывный фрагмент, набранный после последнего перехода в поле. Пробелы и знаки препинания входят в него. После исправления можно продолжать печатать и исправить фрагмент ещё раз.\n\nЩелчок, навигация, Enter, сочетания Ctrl/Alt, вставка и смена поля сбрасывают фрагмент. Обычный Backspace учитывается. Уже существующий текст не захватывается.\n\nИсправление не использует буфер обмена. Если сверить текст напрямую не удаётся, замена отменяется. Перед заменой программа проверяет выделенный текст. Защищённые поля пропускаются, если Windows сообщает, что это пароль.\n\nВыход полностью прекращает наблюдение за клавиатурой. Набранный текст не записывается на диск и не передаётся в сеть. Проверка обновлений обращается к GitHub только с вашего разрешения.","Orbit Layout"));
         menu.Items.Add("Восстановить обработку клавиш",null,(s,e)=>{
             if(busy || installingUpdate){Notice("Дождитесь завершения текущей операции.");return;}
             if(RenewInput(true))Notice(paused?"Обработка восстановлена. Снимите паузу в меню.":"Обработка восстановлена. Наберите пробное слово заново.");
@@ -153,25 +157,84 @@ sealed partial class Orbit : Form
         menu.Items.Add("Выход",null,(s,e)=>Quit("Выход из трея"));tray.ContextMenuStrip=menu;Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);tray.Icon=Icon;tray.Text="Orbit Layout — правый Shift × 3";tray.Visible=!test;
         keyboard=Keyboard;mouse=Mouse;
         if(!RenewInput(false))throw new InvalidOperationException("Не удалось включить обработку клавиатуры и мыши.");
-        poll.Interval=100;
-        poll.Tick+=(s,e)=>{
-            MonitorInput(Environment.TickCount);
-            if(!busy){RefreshContext();if(Due(Environment.TickCount,lastPasswordCheck,fieldState==FieldState.Unknown?100:400))CheckPasswordAsync();}
-        };
-        poll.Start();StartUpdates();
+        StartInputEvents();StartUpdates();
         Shown+=(s,e)=>Hide();
         if(!test)tray.ShowBalloonTip(3500,"Orbit Layout работает","Для исправления нажмите правый Shift три раза. Меню — правой кнопкой по значку.",ToolTipIcon.Info);
+    }
+    void StartInputEvents()
+    {
+        // Out-of-context events are delivered on the message loop. Never ask
+        // UI Automation for the focused element inside an input callback.
+        focusCallback=FocusChanged;
+        focusHook=Native.SetWinEventHook(0x8005,0x8005,IntPtr.Zero,focusCallback,0,0,2); // EVENT_OBJECT_FOCUS
+        foregroundHook=Native.SetWinEventHook(3,3,IntPtr.Zero,focusCallback,0,0,2); // EVENT_SYSTEM_FOREGROUND
+        if(focusHook==IntPtr.Zero || foregroundHook==IntPtr.Zero)
+            HealthLog.Write("Не все уведомления фокуса доступны. Проверка при вводе.");
+        fieldTimer.Interval=120;
+        fieldTimer.Tick+=(s,e)=>{fieldTimer.Stop();CheckPendingField();};
+        renewTimer.Interval=30000;
+        renewTimer.Tick+=(s,e)=>{
+            MonitorInput(Environment.TickCount);
+            renewTimer.Interval=pendingRenew?2000:30000;
+        };
+        renewTimer.Start();
+        inputEventsStarted=true;
+        InvalidateField();
+    }
+    void SetPaused(bool value)
+    {
+        paused=value;
+        if(recovery!=null)recovery.MarkPaused(paused);
+        Reset();InvalidateField();rightShiftHeld=false;shiftUsed=false;
+        if(paused){fieldTimer.Stop();renewTimer.Stop();}
+        else {pendingRenew=true;renewTimer.Interval=2000;renewTimer.Start();}
+        tray.Text=paused?"Orbit Layout — пауза":"Orbit Layout — правый Shift × 3";
+    }
+    void FocusChanged(IntPtr hook,uint kind,IntPtr hwnd,int obj,int child,uint thread,uint time)
+    {
+        if(paused || busy || IsDisposed || hwnd==IntPtr.Zero)return;
+        uint source,active;
+        Native.GetWindowThreadProcessId(hwnd,out source);
+        Native.GetWindowThreadProcessId(Native.GetForegroundWindow(),out active);
+        if(source==0 || source!=active)return;
+        Reset();InvalidateField();
+    }
+    void ScheduleField()
+    {
+        // Coalesce keystrokes and focus changes. There is no idle field timer.
+        if(!fieldPending || paused || passwordChecking || IsDisposed || fieldTimer.Enabled || !inputEventsStarted)return;
+        fieldTimer.Interval=120;
+        fieldTimer.Start();
+    }
+    void CheckPendingField()
+    {
+        if(!fieldPending || paused || passwordChecking || IsDisposed || installingUpdate)return;
+        if(busy){ScheduleField();return;}
+        if(Native.GetForegroundWindow()==IntPtr.Zero){fieldPending=false;return;}
+        RefreshContext();
+        fieldTimer.Stop(); // Context changes during RefreshContext are covered by this request.
+        if(!fieldPending)return;
+        int delay=retryField?800:400;
+        uint elapsed=unchecked((uint)(Environment.TickCount-lastPasswordCheck));
+        if(elapsed<(uint)delay){
+            fieldTimer.Interval=Math.Max(20,delay-(int)elapsed);
+            fieldTimer.Start();
+            return;
+        }
+        fieldPending=false;
+        CheckPasswordAsync();
     }
     int lastRenew,lastPoll,lastKeyEvent;
     bool pendingRenew;
     void MonitorInput(int now)
     {
-        if(Due(now,lastPoll,1100))pendingRenew=true;
+        if(Due(now,lastPoll,renewTimer.Interval+1100))pendingRenew=true;
         lastPoll=now;
         if(busy || paused || installingUpdate || IsDisposed)return;
         // An invalidated hook cannot report its own failure. Renew quiet bindings
         // periodically and after UI stalls, never halfway through a correction.
-        if(!pendingRenew && !Due(now,lastRenew,30000))return;
+        if(!pendingRenew && !Due(now,lastRenew,29900))return;
+        pendingRenew=true;
         if(!Due(now,lastKeyEvent,1400) || !Due(now,lastRenew,2000))return;
         RenewInput(false);
     }
@@ -241,13 +304,18 @@ sealed partial class Orbit : Form
             settings.AcceptButton=apply;settings.CancelButton=close;settings.Controls.AddRange(new Control[]{startup,admin,note,updates,updateHint,updateButton,about,apply,close});settings.ShowDialog();
         }
     }
-    void Reset([System.Runtime.CompilerServices.CallerMemberName]string reason=""){LastReset=reason;segment.Clear();taps=0;farFastFind=false;}
+    void Reset([System.Runtime.CompilerServices.CallerMemberName]string reason=""){LastReset=reason;segment.Clear();taps=0;}
     void RefreshContext()
     {
         IntPtr w=Native.GetForegroundWindow();uint p;uint thread=Native.GetWindowThreadProcessId(w,out p);var g=new Native.Gui();g.size=Marshal.SizeOf(g);Native.GetGUIThreadInfo(thread,ref g);
         var next=IsFar(w)?Native.GetKeyboardLayout(thread):ReadInputLayout(w,g.focus);
         if(w!=window || g.focus!=focus) {Reset("Context: "+window+"/"+focus+" -> "+w+"/"+g.focus);preferredFarLayout=IntPtr.Zero;window=w;focus=g.focus;InvalidateField();}
-        bool nativePassword;if(TryNativeEditPassword(focus,out nativePassword))fieldState=nativePassword?FieldState.Protected:FieldState.Plain;
+        bool nativePassword;
+        if(TryNativeEditPassword(focus,out nativePassword)){
+            fieldPending=retryField=false;
+            fieldState=nativePassword?FieldState.Protected:FieldState.Plain;
+            if(nativePassword)segment.Clear();
+        }
         if(next!=layout) {if(preferredFarLayout==next && IsFar(w))segment.Text=Transform(segment.Text,layout,next);else {Reset("Layout: "+layout+" -> "+next);preferredFarLayout=IntPtr.Zero;}layout=next;}
     }
     // Standard Win32 Edit controls expose password state synchronously through ES_PASSWORD.
@@ -265,7 +333,9 @@ sealed partial class Orbit : Form
     {
         contextVersion++;
         fieldState=FieldState.Unknown;
+        fieldPending=true;retryField=false;
         lastPasswordCheck=unchecked(Environment.TickCount-500);
+        ScheduleField();
     }
     static FieldState ReadField(IntPtr f)
     {
@@ -313,12 +383,18 @@ sealed partial class Orbit : Form
         passwordChecking=true;lastPasswordCheck=Environment.TickCount;int version=contextVersion;
         try {
             var result=await Inspect(focus);
-            if(!IsDisposed && !busy)ApplyField(version,result);
+            if(!IsDisposed && !paused && !busy && version==contextVersion){
+                ApplyField(version,result);
+                // One delayed retry for transient provider failure. Unknown
+                // never enables capture and does not cause a permanent loop.
+                if(result==FieldState.Unknown && !retryField)fieldPending=retryField=true;
+                else retryField=false;
+            }
         }catch {if(!busy)ApplyField(version,FieldState.Unknown);}
-        finally{passwordChecking=false;}
+        finally{passwordChecking=false;ScheduleField();}
     }
     IntPtr Mouse(int code,IntPtr w,IntPtr l)
-    {if(code>=0 && (w.ToInt32()==0x201 || w.ToInt32()==0x204 || w.ToInt32()==0x207 || w.ToInt32()==0x20A || w.ToInt32()==0x20B)){if(busy)interrupted=true;else {Reset();InvalidateField();}}return Native.CallNextHookEx(mh,code,w,l);}
+    {if(code>=0 && !paused && (w.ToInt32()==0x201 || w.ToInt32()==0x204 || w.ToInt32()==0x207 || w.ToInt32()==0x20A || w.ToInt32()==0x20B)){if(busy)interrupted=true;else {Reset();InvalidateField();}}return Native.CallNextHookEx(mh,code,w,l);}
     IntPtr Keyboard(int code,IntPtr w,IntPtr l)
     {
         if(code<0)return Native.CallNextHookEx(kh,code,w,l);
@@ -329,7 +405,10 @@ sealed partial class Orbit : Form
         if(busy){if(down && vk!=0x10 && vk!=0x11 && vk!=0x12 && vk!=0xA0 && vk!=0xA1 && vk!=0xA2 && vk!=0xA3 && vk!=0xA4 && vk!=0xA5 && vk!=0x5B && vk!=0x5C)interrupted=true;return Native.CallNextHookEx(kh,code,w,l);}
         if(paused)return Native.CallNextHookEx(kh,code,w,l);
         try {
+            if(!down && vk!=0xA1)return Native.CallNextHookEx(kh,code,w,l);
+            if(down)fieldPending=true;
             RefreshContext();
+            ScheduleField();
             if(vk==0xA1){
                 if(down){if(!rightShiftHeld){rightShiftHeld=true;shiftDown=Environment.TickCount & 0x7fffffff;shiftUsed=false;}}
                 else {rightShiftHeld=false;long now=Environment.TickCount & 0x7fffffff;if(!shiftUsed && now-shiftDown<450){taps=now-lastTap<=550?taps+1:1;lastTap=now;if(taps==3){taps=0;BeginInvoke(new Action(async ()=>await RunCorrection()));}}else taps=0;}
@@ -343,7 +422,7 @@ sealed partial class Orbit : Form
                 else if(fieldState!=FieldState.Plain)Reset();
                 else if(vk==8){if(Held(0x10))Reset();else segment.Backspace();}
                 else if(vk==13 || vk==27 || (vk>=0x21 && vk<=0x2F) || (vk>=0x70 && vk<=0x87)){Reset();}
-                else {if(alt && IsFar(window))farFastFind=true;string s=integration && vk==0xE7?new string((char)k.scan,1):Translate(vk,layout,Held(0x10),(Native.GetKeyState(0x14)&1)!=0);if(s.Length>0){segment.Append(s);}}
+                else {string s=integration && vk==0xE7?new string((char)k.scan,1):Translate(vk,layout,Held(0x10),(Native.GetKeyState(0x14)&1)!=0);if(s.Length>0){segment.Append(s);}}
             }
         }catch {Reset();}
         return Native.CallNextHookEx(kh,code,w,l);
@@ -370,7 +449,6 @@ sealed partial class Orbit : Form
         int count=Native.GetKeyboardLayoutList(0,null);var all=new IntPtr[count];Native.GetKeyboardLayoutList(count,all);foreach(var h in all)if((h.ToInt64()&0x3ff)==0x18)candidates.Add(h);
         foreach(var h in candidates)if(actual==Transform(expected,layout,h)){source=h;return true;}source=IntPtr.Zero;return false;
     }
-    ClipboardSnapshot SaveClipboard(){return RawClipboard.Capture(Handle);}
     bool SameContext(){uint p;uint t=Native.GetWindowThreadProcessId(Native.GetForegroundWindow(),out p);var g=new Native.Gui();g.size=Marshal.SizeOf(g);Native.GetGUIThreadInfo(t,ref g);return Native.GetForegroundWindow()==window && g.focus==focus;}
     static IntPtr ReadInputLayout(IntPtr root,IntPtr field)
     {
@@ -429,48 +507,71 @@ sealed partial class Orbit : Form
         int lang=(int)(layout.ToInt64()&0xffff);IntPtr target=lang==0x419?english:russian;
         if(lang!=0x419 && (lang&0x3ff)!=9 && (lang&0x3ff)!=0x18){Notice("Поддерживаются русская, английская и румынская раскладки.");return;}
         if(segment.Text.Length==0){busy=true;interrupted=false;try{bool switched=await SwitchInputLayout(target);if(switched)Notice("Раскладка переключена. Нет непрерывного набранного фрагмента для замены.");else Notice("Окно не подтвердило смену раскладки. Переключите её вручную.");}finally{busy=false;}return;}
-        string original=segment.Text,replacement=Transform(original,layout,target),recovery=original;ClipboardSnapshot saved=null;uint owned=0;bool selected=false,far=IsFar(window),farAlt=false,farCut=false,pasted=false;bool fast=far && farFastFind;IntPtr farSource=IntPtr.Zero;
+        string original=segment.Text,replacement=Transform(original,layout,target);
+        bool far=IsFar(window),selected=false;
         busy=true;interrupted=false;
         try {
-            if(Held(0x10)||Held(0x11)||Held(0x12)||Held(0x5B)||Held(0x5C)){Notice("Отпустите клавиши Shift, Ctrl и Alt перед исправлением.");return;}
-            if(interrupted || !SameContext())return;
-            saved=SaveClipboard();SetClipboardText("OrbitLayout-"+Guid.NewGuid().ToString());owned=Native.GetClipboardSequenceNumber();
-            if(!fast){Native.SelectLeft(original.Length);selected=true;await Task.Delay(90);}
-            if(interrupted || !SameContext())return;
-            Native.Chord(0x11,far?0x2D:0x43);await Task.Delay(140);
-            uint copied=Native.GetClipboardSequenceNumber();string actual=RawClipboard.GetText(Handle);
-            if(far && !fast && (copied==owned || !FarMatches(actual,original,out farSource))){
-                owned=copied;if(interrupted || !SameContext())return;
-                Native.SelectFar(original.Length,true,false);selected=false;await Task.Delay(70);
-                if(interrupted || !SameContext())return;
-                Native.SelectFar(original.Length,false,true);selected=true;farAlt=true;await Task.Delay(90);
-                if(interrupted || !SameContext())return;
-                Native.Chord(0x11,0x2D);await Task.Delay(140);copied=Native.GetClipboardSequenceNumber();actual=RawClipboard.GetText(Handle);
+            if(!CanChange()){Notice("Отпустите клавиши Shift, Ctrl и Alt перед исправлением.");return;}
+            if(far){
+                string actual=FarSuffix(window,original.Length);
+                if(actual==null){Decline(Verification.Unsupported);return;}
+                IntPtr source;
+                if(!FarMatches(actual,original,out source)){Decline(Verification.Mismatch);return;}
+                target=(source.ToInt64()&0xffff)==0x419?english:russian;
+                replacement=Transform(actual,source,target);
+                if(!CanChange() || actual!=FarSuffix(window,original.Length) || !CanChange())return;
+                Native.TypeUnicode(replacement,original.Length);
+                await Task.Delay(240);
+                if(!CanChange() || FarSuffix(window,replacement.Length)!=replacement){
+                    Reset();Notice("FAR не подтвердил результат. Проверьте текст у курсора.");return;
+                }
+            }else{
+                int end;
+                var state=NativeMatch(focus,original,out end);
+                if(state==Verification.Ready){
+                    if(!ReplaceNative(original,replacement,end)){
+                        Reset();Notice("Поле не подтвердило замену. Проверьте текст у курсора.");return;
+                    }
+                }else{
+                    if(state!=Verification.Unsupported){Decline(state);return;}
+                    state=await CheckRange(original,false);
+                    if(!CanChange())return;
+                    if(state!=Verification.Ready){Decline(state);return;}
+                    Native.SelectLeft(original.Length);selected=true;
+                    await Task.Delay(90);
+                    if(!CanChange())return;
+                    state=await CheckRange(original,true);
+                    if(!CanChange())return;
+                    if(state!=Verification.Ready){Decline(state);return;}
+                    selected=false;
+                    Native.TypeUnicode(replacement);
+                    await Task.Delay(180);
+                }
             }
-            bool match=far?FarMatches(actual,original,out farSource):actual==original;
-            if(copied==owned || !match){owned=copied;Notice("Текст у курсора отличается от набранного. Замена отменена.");return;}owned=copied;
-            if(far){target=(farSource.ToInt64()&0xffff)==0x419?english:russian;replacement=Transform(actual,farSource,target);recovery=actual;}
-            if(interrupted || !SameContext())return;
-            if(far){SetClipboardText(replacement);owned=Native.GetClipboardSequenceNumber();farCut=true;Native.ReplaceFar(original.Length,farAlt,fast);}else Native.TypeUnicode(replacement);pasted=true;selected=false;await Task.Delay(far?350:220);
-            if(interrupted || !SameContext()){Reset();return;}
+            if(!CanChange()){Reset();return;}
             bool switched=await SwitchInputLayout(target);
             if(interrupted || !SameContext()){Reset();return;}
             if(far){preferredFarLayout=target;segment.Text=original;}
             else if(switched){layout=target;segment.Text=replacement;}
             else {Reset();Notice("Текст исправлен, но окно не подтвердило смену раскладки. Переключите её вручную.");}
             Conversions++;
-        }catch(Exception ex){HealthLog.Error("Замена",ex);LastError=ex.Message;Notice("Замена не выполнена: "+ex.Message);Reset();}
+        }catch(Exception ex){HealthLog.Error("Замена",ex);LastError=ex.Message;Notice("Замена не выполнена. Проверьте текст у курсора.");Reset();}
         finally {
-            try{if(selected && !interrupted && SameContext()){if(far)Native.SelectFar(original.Length,true,farAlt);else Native.Tap(0x27);}}catch(Exception ex){LastError=ex.Message;Reset();}
-            if(farCut && !pasted){if(Native.GetClipboardSequenceNumber()==owned){try{SetClipboardText(recovery);}catch{}}if(saved!=null)saved.Dispose();saved=null;Reset();Notice("Ошибка при отправке замены. Исходный фрагмент оставлен в буфере обмена для восстановления через Shift+Insert.");}
-            if(saved!=null && owned!=0 && Native.GetClipboardSequenceNumber()==owned) {try {saved.Restore(Handle,owned);}catch {Notice("Не удалось восстановить буфер обмена: он занят другой программой.");}}
-            if(saved!=null)saved.Dispose();
+            try{if(selected && CanChange())Native.Tap(0x27);}catch{Reset();}
             busy=false;
         }
     }
-    void SetClipboardText(string text){RawClipboard.SetText(text,Handle);}
     void Notice(string s){LastNotice=s;if(!integration)tray.ShowBalloonTip(3500,"Orbit Layout",s,ToolTipIcon.Info);}
-    protected override void Dispose(bool disposing){if(kh!=IntPtr.Zero){Native.UnhookWindowsHookEx(kh);kh=IntPtr.Zero;}if(mh!=IntPtr.Zero){Native.UnhookWindowsHookEx(mh);mh=IntPtr.Zero;}if(disposing){StopUpdates();poll.Dispose();tray.Visible=false;tray.Dispose();}base.Dispose(disposing);}
+    protected override void Dispose(bool disposing)
+    {
+        inputEventsStarted=false;
+        if(foregroundHook!=IntPtr.Zero){Native.UnhookWinEvent(foregroundHook);foregroundHook=IntPtr.Zero;}
+        if(focusHook!=IntPtr.Zero){Native.UnhookWinEvent(focusHook);focusHook=IntPtr.Zero;}
+        if(kh!=IntPtr.Zero){Native.UnhookWindowsHookEx(kh);kh=IntPtr.Zero;}
+        if(mh!=IntPtr.Zero){Native.UnhookWindowsHookEx(mh);mh=IntPtr.Zero;}
+        if(disposing){StopUpdates();fieldTimer.Dispose();renewTimer.Dispose();tray.Visible=false;tray.Dispose();}
+        base.Dispose(disposing);
+    }
     [STAThread] static void Main(string[] args)
     {
         if(args.Length>0 && args[0]=="--watch"){Recovery.Watch(args);return;}

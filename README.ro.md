@@ -4,6 +4,10 @@
 
 Un utilitar mic pentru zona de notificare Windows, care corectează textul introdus folosind aranjamentul greșit al tastaturii. Apăsați **Shift din dreapta de trei ori** pentru a converti fragmentul tastat continuu și a schimba aranjamentul pentru introducerea următoare.
 
+## 1.5.6-beta.1
+
+Orbit Layout corectează textul fără a folosi clipboardul. Dacă nu poate verifica fragmentul dinaintea cursorului, aplicația anulează înlocuirea. În repaus, nu mai verifică periodic câmpul activ.
+
 `ghbdtn vbh` → `привет мир`
 
 ## Descărcare și utilizare
@@ -56,7 +60,7 @@ FAR Manager 3 are o cale separată pentru linia de comandă, editor și câmpuri
 
 ## Confidențialitate și limitări
 
-Programul folosește mecanisme globale de interceptare a tastaturii și mouse-ului în timpul funcționării. Textul urmărit este păstrat în memorie; la utilizare normală nu este scris într-un jurnal și nu este transmis prin rețea. **Clipboardul este folosit temporar** pentru verificare și, în FAR, pentru lipire, apoi programul încearcă să-i restabilească conținutul. Istoricul Windows și aplicațiile de gestionare a clipboardului pot păstra copiile intermediare. Conținutul mai nou nu este suprascris intenționat la restaurare. Formatele nesuportate sau un clipboard ocupat pot anula operația. Formatele interne OLE nu sunt restaurate ca date de utilizator.
+Programul folosește mecanisme globale de interceptare a tastaturii și mouse-ului în timpul funcționării. Textul urmărit este păstrat în memorie; la utilizare normală nu este scris într-un jurnal și nu este transmis prin rețea. Corectarea nu folosește clipboardul.
 
 Câmpurile de parole sunt omise când Windows/UI Automation le identifică corect. Identificarea **nu este garantată în toate aplicațiile**, mai ales în controale de consolă sau nestandardizate. Dacă aveți dubii, suspendați utilitarul înainte de introducerea datelor sensibile. Meniul conține **Приостановить** (Pauză) și **Выход** (Ieșire); ieșirea elimină interceptările.
 
@@ -64,11 +68,11 @@ IME, codurile Alt, AltGr, tastele moarte, desktopurile la distanță, alte termi
 
 ## Stadiul beta, compilare și raportarea problemelor
 
-Aceasta este prima versiune beta publică, derivată dintr-un utilitar testat într-un mediu de lucru privat. Stabilitatea pe termen lung și compatibilitatea pe alte calculatoare sunt încă în evaluare. Ultima modificare elimină `OleFlushClipboard` din restaurarea clipboardului, după o eroare nativă observată în versiunea anterioară; nu este o garanție că orice posibilă eroare a fost eliminată.
+Aceasta este prima versiune beta publică, derivată dintr-un utilitar testat într-un mediu de lucru privat.
 
-Versiunea de bază a fost verificată în câmpuri Windows TextBox și FAR Manager 3.0.6542 x64. Testele clipboardului includ text, mai multe formate, imagini și păstrarea datelor mai noi. Consultați [CHANGELOG.md](CHANGELOG.md) și [instrucțiunile de compilare în engleză](README.md#build-and-tests).
+Am testat corectarea într-un câmp standard Windows, în Chrome și în linia de comandă FAR. În consola clasică FAR, fragmentul trebuie să fie vizibil integral pe un singur rând. [Changelog](CHANGELOG.md)
 
-În PowerShell: `./build.ps1`, apoi `./test.ps1`. Rezultatul este în `dist/`; nu sunt necesare pachete NuGet. Rulați `./test.ps1 -Clipboard` **numai într-o sesiune Windows de test de unică folosință**: modifică repetat clipboardul, poate afecta istoricul și doar încearcă să restabilească datele inițiale.
+În PowerShell: `./build.ps1`, apoi `./test.ps1`. Rezultatul este în `dist/`; nu sunt necesare pachete NuGet.
 
 În Issues, indicați versiunea Windows și a aplicației, aranjamentele, modul de privilegii și pașii de reproducere cu text fictiv. Nu publicați parole, conținut privat din clipboard sau dumpuri neanonimizate. Dacă programul se închide, jurnalul Application din Event Viewer poate indica modulul defect.
 

@@ -1,19 +1,40 @@
-using System;
-using System.IO;
-using System.Drawing;
-using System.Text;
-using System.Runtime.InteropServices;
+﻿using System;
 using System.Windows.Forms;
-class ClipboardRegression
-{
-    [STAThread] static void Main(){var log=new StringBuilder();int failures=0;using(var window=new Form()){var owner=window.Handle;ClipboardSnapshot original=null;Action<string,bool> check=(name,ok)=>{log.AppendLine((ok?"PASS ":"FAIL ")+name);if(!ok)failures++;};
-        try{original=RawClipboard.Capture(owner);
-            for(int i=0;i<50;i++){using(var saved=RawClipboard.Capture(owner)){RawClipboard.SetText("temporary",owner);saved.Restore(owner,Native.GetClipboardSequenceNumber());}}check("50 capture/restore cycles of existing clipboard without OLE flush",true);
-            var data=new DataObject();data.SetData(DataFormats.UnicodeText,"Привет ăîșțâ Hello");data.SetData(DataFormats.Rtf,@"{\rtf1\ansi test}");data.SetData("OrbitLayout-test-binary",new MemoryStream(new byte[]{0,1,127,255,0}));Clipboard.SetDataObject(data,true);
-            using(var saved=RawClipboard.Capture(owner)){for(int i=0;i<1000;i++){RawClipboard.SetText("probe "+i,owner);saved.Restore(owner,Native.GetClipboardSequenceNumber());if(RawClipboard.GetText(owner)!="Привет ăîșțâ Hello")throw new Exception("Text mismatch at cycle "+i);}}check("1000 native restores of multi-format clipboard",true);
-            check("RTF preserved",Clipboard.GetData(DataFormats.Rtf).ToString()==@"{\rtf1\ansi test}");var bytes=(MemoryStream)Clipboard.GetData("OrbitLayout-test-binary");check("Binary registered format preserved",BitConverter.ToString(bytes.ToArray())=="00-01-7F-FF-00");
-            using(var bitmap=new Bitmap(24,18)){bitmap.SetPixel(5,6,Color.Red);Clipboard.SetImage(bitmap);using(var saved=RawClipboard.Capture(owner)){for(int i=0;i<100;i++){RawClipboard.SetText("probe",owner);saved.Restore(owner,Native.GetClipboardSequenceNumber());}}using(var image=Clipboard.GetImage())check("100 bitmap restore cycles preserve image",image.Width==24 && image.Height==18 && ((Bitmap)image).GetPixel(5,6).ToArgb()==Color.Red.ToArgb());}
-            RawClipboard.SetText("before",owner);using(var saved=RawClipboard.Capture(owner)){RawClipboard.SetText("probe",owner);uint seq=Native.GetClipboardSequenceNumber();RawClipboard.SetText("new external clipboard",owner);saved.Restore(owner,seq);check("Newer clipboard is not overwritten",RawClipboard.GetText(owner)=="new external clipboard");}
-        }catch(Exception ex){failures++;log.AppendLine(ex.ToString());}finally{if(original!=null){try{original.Restore(owner,Native.GetClipboardSequenceNumber());}finally{original.Dispose();}}log.AppendLine("Failures: "+failures);File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"clipboard-regression.txt"),log.ToString(),Encoding.UTF8);Environment.ExitCode=failures==0?0:1;}}
-    }
+using System.Runtime.InteropServices;
+using System.Reflection;
+sealed partial class Orbit {
+ [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+ public static void RunHidden(){
+  uint baseline=GetClipboardSequenceNumber();
+  int end;var text="prefix ghbdtn";
+  using(var box=new TextBox()){
+   box.Text=text+" suffix";box.SelectionStart=text.Length;
+   var h=box.Handle;box.SelectionStart=text.Length;
+   DirectTest.Expect(NativeMatch(h,"ghbdtn",out end)==Verification.Ready && end==text.Length,"verified suffix with prefix and tail");
+   DirectTest.Expect(NativeMatch(h,"wrong",out end)==Verification.Mismatch,"different text rejected");
+   box.Select(2,3);DirectTest.Expect(NativeMatch(h,"ghbdtn",out end)==Verification.Mismatch,"existing selection rejected");
+   box.SelectionStart=text.Length;box.SelectionLength=0;
+   box.ReadOnly=true;DirectTest.Expect(NativeMatch(h,"ghbdtn",out end)==Verification.Unsupported,"read-only blocked");
+   box.ReadOnly=false;box.UseSystemPasswordChar=true;DirectTest.Expect(NativeMatch(box.Handle,"ghbdtn",out end)==Verification.Protected,"protected edit blocked");
+   box.UseSystemPasswordChar=false;box.Multiline=true;box.Text="первый\r\n"+text;box.SelectionStart=box.TextLength;
+   DirectTest.Expect(NativeMatch(box.Handle,"ghbdtn",out end)==Verification.Ready,"multiline text");
+   box.Text="привет мир";box.SelectionStart=box.TextLength;
+   DirectTest.Expect(NativeMatch(box.Handle,box.Text,out end)==Verification.Ready,"Unicode");
+   DirectTest.Expect(NativeMatch(box.Handle,"55555555555555555555",out end)==Verification.Mismatch,"out of bounds rejected");
+   box.Text=new string('a',12000);box.SelectionStart=box.TextLength;
+   DirectTest.Expect(NativeMatch(box.Handle,box.Text,out end)==Verification.Ready,"12000 characters");
+  }
+  DirectTest.Expect(GetClipboardSequenceNumber()==baseline,"clipboard sequence unchanged");
+  bool clean=true;
+  foreach(var type in typeof(Orbit).Assembly.GetTypes())foreach(var m in type.GetMethods(BindingFlags.Static|BindingFlags.NonPublic|BindingFlags.Public)){
+   var a=Attribute.GetCustomAttribute(m,typeof(DllImportAttribute)) as DllImportAttribute;
+   if(a!=null && a.EntryPoint.Contains("Clipboard") && a.EntryPoint!="GetClipboardSequenceNumber")clean=false;
+  }
+  DirectTest.Expect(clean,"no clipboard data API");
+ }
 }
+class DirectTest {
+ public static void Expect(bool ok,string label){Console.WriteLine((ok?"PASS ":"FAIL ")+label);if(!ok)Environment.ExitCode=1;}
+ [STAThread]static void Main(){Orbit.RunHidden();}
+}
+

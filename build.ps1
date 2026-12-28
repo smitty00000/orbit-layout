@@ -10,11 +10,11 @@ $arguments = @(
     '/nologo', '/target:winexe', '/platform:anycpu', '/optimize+',
     ('/out:' + (Join-Path $OutDir 'OrbitLayout.exe')),
     '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll',
-    '/reference:Microsoft.CSharp.dll', '/reference:System.Web.Extensions.dll', '/reference:System.IO.Compression.dll',
+    ('/reference:' + (Join-Path $framework 'WPF\WindowsBase.dll')), '/reference:Microsoft.CSharp.dll' , '/reference:System.Web.Extensions.dll', '/reference:System.IO.Compression.dll',
     ('/reference:' + (Join-Path $framework 'WPF\UIAutomationClient.dll')),
     ('/reference:' + (Join-Path $framework 'WPF\UIAutomationTypes.dll')),
     (Join-Path $PSScriptRoot 'OrbitLayout.cs'),
-    (Join-Path $PSScriptRoot 'NativeClipboard.cs'),
+    (Join-Path $PSScriptRoot 'DirectText.cs'),
     ('/win32icon:' + (Join-Path $PSScriptRoot 'OrbitLayout.ico')),
     (Join-Path $PSScriptRoot 'Recovery.cs'),
     (Join-Path $PSScriptRoot 'Updates.cs')

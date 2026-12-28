@@ -4,6 +4,10 @@
 
 A small Windows tray utility that fixes text typed with the wrong keyboard layout. Press **Right Shift three times** to convert the continuously typed fragment and switch the input layout.
 
+## 1.5.6-beta.1
+
+Orbit Layout now corrects text without using the clipboard. If it cannot verify the text before the cursor, it cancels the replacement. It no longer polls the active field while idle.
+
 `ghbdtn vbh` → `привет мир`
 
 ## Download and use
@@ -56,7 +60,7 @@ FAR Manager 3 has a separate replacement path for its command line, editor and i
 
 ## Privacy and limitations
 
-The program uses global keyboard and mouse hooks while running. Tracked input is kept in memory, not written to a text log or sent over a network. **It temporarily uses the clipboard** for verification and, in FAR, insertion, then attempts to restore its contents. Clipboard history and third-party clipboard managers may retain these intermediate copies. Newer clipboard contents are not deliberately overwritten during restoration. Unsupported formats or a busy clipboard can cancel an operation. OLE bookkeeping formats are not restored as user data.
+The program uses global keyboard and mouse hooks while running. Tracked input is kept in memory, not written to a text log or sent over a network. Correction does not use the clipboard.
 
 Password fields are skipped when Windows/UI Automation identifies them. Detection is **not guaranteed in every application**, particularly console or custom controls. Pause or exit the utility before sensitive input when in doubt. The tray menu has **Приостановить** (Pause) and **Выход** (Exit); Exit removes the hooks.
 
@@ -64,9 +68,9 @@ IME, Alt codes, AltGr, dead keys, remote desktops, other terminals, autocomplete
 
 ## Beta status and validation
 
-This is an early public beta, derived from a privately tested Windows utility. Long-term stability and compatibility across machines remain under evaluation. The latest clipboard change removes `OleFlushClipboard` from restoration after a native crash was observed in the earlier implementation. It is not a guarantee that all possible crashes have been eliminated.
+This is an early public beta, derived from a privately tested Windows utility.
 
-The private baseline was checked in standard Windows TextBox controls and FAR Manager 3.0.6542 x64. Clipboard regression checks cover repeated text/multi-format/image restoration and preservation of newer clipboard contents. Tests are not a certification of every editor or clipboard format. See [CHANGELOG.md](CHANGELOG.md).
+Tested in a standard Windows text box, Chrome and the FAR command line. In the classic FAR console, the entire fragment must be visible on one line. [Changelog](CHANGELOG.md)
 
 ## Build and tests
 
@@ -79,7 +83,7 @@ Run in PowerShell from the source folder:
 
 The scripts use the .NET Framework compiler supplied with Windows; output goes to `dist/`. No NuGet packages are required. The default test only checks layout mapping and fragment tracking; it does not install startup entries or send text to other applications.
 
-`test.ps1 -Clipboard` additionally runs clipboard stress tests. Run this **only in a disposable Windows test session**: it writes many clipboard entries, may affect clipboard history, and only attempts to restore the original contents. It does not automate your editor.
+Run `test.ps1 -Clipboard` to check text verification and confirm that the clipboard sequence number stays unchanged.
 
 Run `package.ps1` to create the release ZIP and SHA-256 checksum in `dist/`.
 

@@ -91,6 +91,13 @@ sealed class Recovery : IDisposable
         if(stop!=null)stop.Dispose();if(pause!=null)pause.Dispose();if(conversion!=null)conversion.Dispose();
         if(watcher!=null)watcher.Dispose();
     }
+    sealed class ExitSignal : WaitHandle
+    {
+        // The enclosing Process owns the handle for the whole wait.
+        public ExitSignal(IntPtr process){
+            SafeWaitHandle=new Microsoft.Win32.SafeHandles.SafeWaitHandle(process,false);
+        }
+    }
     public static void Watch(string[] args)
     {
         int parentId,tries;Guid token;
@@ -108,7 +115,8 @@ sealed class Recovery : IDisposable
                 var age=Stopwatch.StartNew();
                 HealthLog.Write("Наблюдение за pid="+parentId);
                 using(var ready=EventWaitHandle.OpenExisting(Prefix+token.ToString("N")+"-ready"))ready.Set();
-                while(!parent.WaitForExit(200)){if(stop.WaitOne(0))return;}
+                using(var exited=new ExitSignal(handle))
+                    if(WaitHandle.WaitAny(new WaitHandle[]{stop,exited})==0)return;
                 if(stop.WaitOne(0))return;
                 uint exitCode;string code=GetExitCodeProcess(handle,out exitCode)?"0x"+exitCode.ToString("X8"):"?";HealthLog.Write("Неожиданное завершение pid="+parentId+" код="+code+" время работы (с)="+(long)age.Elapsed.TotalSeconds+(conversion.WaitOne(0)?" во время исправления":""));
                 if(pause.WaitOne(0)){HealthLog.Write("Пауза: восстановление отключено");return;}

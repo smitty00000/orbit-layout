@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.6-beta.1
+
+Orbit Layout now corrects text without using the clipboard. If it cannot verify the text before the cursor, it cancels the replacement. It no longer polls the active field while idle.
+
+Tested in a standard Windows text box, Chrome and the FAR command line. In the classic FAR console, the entire fragment must be visible on one line.
+
+Includes the local 1.5.5 idle CPU improvements. The recovery process now waits for an exit signal.
+
 ## 1.5.4-beta.1 — input recovery and new icon
 
 - Renew keyboard and mouse hooks during typing breaks and after interface stalls. Add a manual reconnect command to the tray menu.

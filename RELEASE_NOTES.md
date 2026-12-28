@@ -1,19 +1,19 @@
-# Orbit Layout v1.5.4-beta.1
+# Orbit Layout v1.5.6-beta.1
 
 ## Русский
 
-Новый значок «ЯR» разработал Олег. Orbit Layout периодически переподключает обработчики ввода во время пауз в наборе. Если три нажатия правого Shift не срабатывают, выберите в трее **Восстановить обработку клавиш** и наберите слово заново.
+Orbit Layout теперь исправляет текст без буфера обмена. Если сверить фрагмент у курсора не удаётся, программа отменяет замену. В простое больше нет постоянного опроса активного поля.
 
-В Chrome через Radmin исправление заработало после прямого запуска от администратора. Причина сбоя при запуске через планировщик пока не установлена.
+Проверено в обычном поле Windows, в Chrome и в командной строке FAR. В классической консоли FAR фрагмент должен быть виден целиком на одной строке.
 
 ## Română
 
-Noua pictogramă „ЯR” a fost creată de Oleg. Orbit Layout reînnoiește periodic conexiunea la tastatură și mouse în pauzele de tastare. Dacă trei apăsări pe Shift dreapta nu au efect, selectați **Восстановить обработку клавиш** din meniul pictogramei și tastați din nou cuvântul.
+Orbit Layout corectează textul fără a folosi clipboardul. Dacă nu poate verifica fragmentul dinaintea cursorului, aplicația anulează înlocuirea. În repaus, nu mai verifică periodic câmpul activ.
 
-În Chrome prin Radmin, corectarea a funcționat după pornirea directă ca administrator. Cauza problemei la pornirea prin Task Scheduler rămâne necunoscută.
+Am testat corectarea într-un câmp standard Windows, în Chrome și în linia de comandă FAR. În consola clasică FAR, fragmentul trebuie să fie vizibil integral pe un singur rând.
 
 ## English
 
-Oleg designed the new “ЯR” icon. Orbit Layout periodically reconnects its input handlers during typing breaks. If tapping Right Shift three times has no effect, choose **Восстановить обработку клавиш** (Reconnect input) in the tray menu and retype the word.
+Orbit Layout now corrects text without using the clipboard. If it cannot verify the text before the cursor, it cancels the replacement. It no longer polls the active field while idle.
 
-Correction worked in Chrome over Radmin after launching directly as administrator. The cause of the issue observed with Task Scheduler is still unknown.
+Tested in a standard Windows text box, Chrome and the FAR command line. In the classic FAR console, the entire fragment must be visible on one line.
